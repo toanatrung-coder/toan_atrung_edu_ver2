@@ -91,3 +91,7 @@ details .prose { margin-top: 12px; }
 .card > .field { margin-top: 10px; }
 .answer { background: #f6f8fd; border-radius: 8px; padding: 8px 12px; margin-top: 6px; }
 .timer.sticky { position: sticky; top: 62px; background: var(--surface); padding: 6px 0; z-index: 2; }
+#view > .login { max-width: 420px; }
+.login-logo { display: block; margin: 0 auto 16px; border-radius: 50%; }
+.brand-logo { flex: none; border-radius: 50%; }
+[hidden] { display: none !important; }

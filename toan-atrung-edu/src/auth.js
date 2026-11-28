@@ -8,6 +8,7 @@ export async function currentRole() {
 
 export function showLogin(view, onDone) {
   view.innerHTML = String(html`<div class="login">
+    <img class="login-logo" src="assets/img/logo.png" alt="Logo Toán A.Trung" width="180" height="180">
     <section class="card"><h2>Học sinh đăng nhập</h2>
       <form id="student">
         <label class="field">Mã lớp<input name="classCode" required autocapitalize="characters" autocomplete="off"></label>
