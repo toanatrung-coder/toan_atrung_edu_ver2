@@ -1,0 +1,10 @@
+{
+  "name": "toan-atrung-edu",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python serve.py",
+    "test": "node --test"
+  }
+}

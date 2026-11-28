@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TOÁN A.TRUNG EDU</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d4ed8'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='white'>∑</text></svg>">
+  <link rel="stylesheet" href="assets/css/tokens.css">
+  <link rel="stylesheet" href="assets/css/layout.css">
+  <link rel="stylesheet" href="assets/css/components.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark">∑</span>
+        <span><strong>TOÁN A.TRUNG</strong><small>EDU · Version 2</small></span>
+      </div>
+      <nav id="nav" aria-label="Menu chính"></nav>
+      <p class="sidebar-foot">Bản demo · dữ liệu lưu trên trình duyệt này</p>
+    </aside>
+    <div class="overlay" id="overlay"></div>
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Mở menu">☰</button>
+        <h1 id="pageTitle">Dashboard</h1>
+        <span class="today" id="today"></span>
+        <button class="btn sm" id="logout" hidden>Đăng xuất</button>
+      </header>
+      <main id="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+  <noscript>Vui lòng bật JavaScript.</noscript>
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('view').innerHTML =
+        '<div class="card"><h2>Chưa chạy được khi mở trực tiếp tệp</h2><p>Hãy chạy <b>start.bat</b> (Windows) hoặc <code>python serve.py</code> rồi mở <b>http://localhost:5173</b>. Xem README.md.</p></div>';
+    }
+  </script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+import { html } from '../core/html.js';
+import { db } from '../data/db.js';
+import { photoSlots, loadPhotos } from '../ui/photos.js';
+import { removeAssignment } from '../domain/relations.js';
+import { matches, formatDate, toISODate } from '../domain/format.js';
+import { badge, empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
+import { classOptions, classMap, requireClasses } from './shared.js';
+import { scoreSheet, saveScores } from './scoreSheet.js';
+import { reviewForm, bindReview } from './review.js';
+
+async function editAssignment(current, refresh) {
+  const classes = await db.list('classes');
+  requireClasses(classes);
+  formModal({
+    title: current ? 'Sửa bài tập' : 'Giao bài tập',
+    values: current ?? { classId: classes[0].id, dueDate: toISODate(), maxScore: 10 },
+    fields: [
+      { name: 'title', label: 'Tên bài tập', required: true, full: true },
+      // Không cho đổi lớp khi đã tạo, tránh điểm bị gắn nhầm lớp.
+      ...(current ? [] : [{ name: 'classId', label: 'Lớp', type: 'select', options: classOptions(classes) }]),
+      { name: 'dueDate', label: 'Hạn nộp', type: 'date', required: true },
+      { name: 'maxScore', label: 'Điểm tối đa', type: 'number', min: 1, max: 100, step: 'any', required: true },
+      { name: 'description', label: 'Yêu cầu', type: 'textarea', full: true },
+    ],
+    onSubmit: async (data) => {
+      if (!(data.maxScore > 0)) throw new Error('Điểm tối đa phải lớn hơn 0.');
+      if (current) {
+        const scores = (await db.list('submissions')).filter((s) => s.assignmentId === current.id);
+        if (scores.some((s) => s.score != null && s.score > data.maxScore)) throw new Error('Đã có điểm cao hơn mức tối đa mới.');
+        await db.update('assignments', current.id, data);
+      } else await db.create('assignments', data);
+      toast('Đã lưu bài tập.');
+      refresh();
+    },
+  });
+}
+
+const remove = async (id) => {
+  if (!(await confirmDialog('Xóa bài tập này và điểm liên quan?'))) return false;
+  await removeAssignment(db, id);
+  toast('Đã xóa bài tập.');
+  return true;
+};
+
+export async function assignmentsPage(view, { refresh }) {
+  const [assignments, classes, students, submissions] = await Promise.all(['assignments', 'classes', 'students', 'submissions'].map((n) => db.list(n)));
+  const names = classMap(classes);
+  const today = toISODate();
+  view.innerHTML = String(html`
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Tìm bài tập..." aria-label="Tìm bài tập">
+      <select id="cls" aria-label="Lớp">${options([['', 'Tất cả lớp'], ...classOptions(classes)])}</select>
+      <span class="spacer"></span><button class="btn primary" data-action="add">+ Giao bài tập</button>
+    </div><section class="card" id="list"></section>`);
+  const draw = () => {
+    const q = view.querySelector('#q').value;
+    const cls = view.querySelector('#cls').value;
+    const rows = assignments.filter((a) => (!cls || a.classId === cls) && matches(q, a.title)).sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+    view.querySelector('#list').innerHTML = String(table(['Bài tập', 'Lớp', 'Hạn nộp', 'Tình trạng', 'Đã chấm', ''], rows.map((a) => html`
+      <tr><td><a href="#/assignments/${a.id}">${a.title}</a></td><td>${names.get(a.classId)}</td><td>${formatDate(a.dueDate)}</td>
+      <td>${a.dueDate >= today ? badge('Đang mở', 'success') : badge('Hết hạn', 'neutral')}</td>
+      <td>${submissions.filter((s) => s.assignmentId === a.id && s.score != null).length}/${students.filter((s) => s.classId === a.classId).length}</td>
+      <td><div class="actions"><a class="btn sm" href="#/assignments/${a.id}">Chấm điểm</a><button class="btn sm" data-action="edit" data-id="${a.id}">Sửa</button><button class="btn sm danger" data-action="del" data-id="${a.id}">Xóa</button></div></td></tr>`), 'Không có bài tập phù hợp.'));
+  };
+  view.querySelector('#q').addEventListener('input', draw);
+  view.querySelector('#cls').addEventListener('change', draw);
+  draw();
+  bindActions(view, {
+    add: () => editAssignment(null, refresh),
+    edit: (id) => editAssignment(assignments.find((a) => a.id === id), refresh),
+    del: async (id) => { if (await remove(id)) refresh(); },
+  });
+}
+
+export async function assignmentDetailPage(view, { params, refresh }) {
+  const a = await db.get('assignments', params.id);
+  if (!a) { view.innerHTML = String(empty('Không tìm thấy bài tập.')); return; }
+  const [classes, students, submissions] = await Promise.all(['classes', 'students', 'submissions'].map((n) => db.list(n)));
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/assignments">← Bài tập</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa bài tập</button></div>
+    <section class="card"><h2>${a.title}</h2><div class="muted">Lớp ${classMap(classes).get(a.classId)} · Hạn ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div></section>
+    <section class="card"><h2>Chấm điểm</h2>${scoreSheet(students.filter((s) => s.classId === a.classId), submissions.filter((s) => s.assignmentId === a.id), a.maxScore, (sid) => `#/assignments/${a.id}/review/${sid}`)}</section>`);
+  bindActions(view, {
+    edit: () => editAssignment(a, refresh),
+    saveScores: async () => {
+      await saveScores(view, { collection: 'submissions', foreignKey: 'assignmentId', parentId: a.id, max: a.maxScore, extra: { note: '' } });
+      refresh();
+    },
+  });
+}
+
+export async function assignmentReviewPage(view, { params, refresh, onCleanup }) {
+  const a = await db.get('assignments', params.id);
+  const student = await db.get('students', params.studentId);
+  const sub = (await db.list('submissions')).find((s) => s.assignmentId === params.id && s.studentId === params.studentId);
+  if (!a || !student || !sub) { view.innerHTML = String(empty('Không tìm thấy bài nộp.')); return; }
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/assignments/${a.id}">← Bảng điểm</a></div>
+    <section class="card"><h2>${student.name} · ${a.title}</h2><p class="muted">Nộp lúc ${new Date(sub.submittedAt).toLocaleString('vi-VN')}</p>
+      <div class="prose">${sub.answerText}</div>${photoSlots(sub.photos)}</section>
+    ${reviewForm(sub, a.maxScore)}`);
+  loadPhotos(view, onCleanup);
+  bindReview(view, 'submissions', sub.id, a.maxScore, refresh);
+}

@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLocalAdapter, DB_KEY } from '../src/data/storageAdapter.js';
+import { seed } from '../src/data/seed.js';
+import { removeClass, removeStudent } from '../src/domain/relations.js';
+import { gradeExam, studentSummary } from '../src/domain/grading.js';
+import { parseCSV, toCSV, parseDate, matches } from '../src/domain/format.js';
+import { html } from '../src/core/html.js';
+import { matchRoute } from '../src/core/router.js';
+
+const memory = () => {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) };
+};
+
+test('thêm, sửa, xóa được lưu lại', async () => {
+  const store = memory();
+  const db = createLocalAdapter(store, seed);
+  const row = await db.create('classes', { name: '11A1' });
+  await db.update('classes', row.id, { name: '11A2' });
+  assert.equal((await createLocalAdapter(store, seed).get('classes', row.id)).name, '11A2');
+  await db.remove('classes', row.id);
+  assert.equal(await db.get('classes', row.id), null);
+});
+
+test('dữ liệu hỏng được giữ lại và nạp dữ liệu mẫu', async () => {
+  const store = memory();
+  store.setItem(DB_KEY, '{hỏng');
+  assert.equal((await createLocalAdapter(store, seed).list('classes')).length, 3);
+  assert.equal(store.getItem(DB_KEY + ':corrupt'), '{hỏng');
+});
+
+test('từ chối tệp sao lưu sai định dạng', async () => {
+  await assert.rejects(createLocalAdapter(memory(), seed).importAll({ version: 1 }));
+});
+
+test('không xóa lớp còn học sinh; xóa học sinh thì xóa điểm', async () => {
+  const db = createLocalAdapter(memory(), seed);
+  await assert.rejects(removeClass(db, 'c9'), /còn học sinh/);
+  for (const s of (await db.list('students')).filter((x) => x.classId === 'c9')) await removeStudent(db, s.id);
+  await removeClass(db, 'c9');
+  assert.equal((await db.list('assignments')).filter((a) => a.classId === 'c9').length, 0);
+  assert.equal((await db.list('examResults')).length, 0);
+});
+
+test('tính điểm', () => {
+  const sum = studentSummary('s', {
+    assignments: [{ id: 'a', maxScore: 20 }],
+    submissions: [{ studentId: 's', assignmentId: 'a', score: 16 }],
+    examResults: [{ studentId: 's', score: 6 }],
+  });
+  assert.equal(sum.total, 6.8);
+  assert.equal(sum.level.label, 'Khá');
+  assert.equal(studentSummary('x', { assignments: [], submissions: [], examResults: [] }).total, null);
+  assert.deepEqual(gradeExam([{ id: '1', answer: 0 }, { id: '2', answer: 1 }, { id: '3', answer: 2 }], { 1: 0 }), { correct: 1, total: 3, score: 3.33 });
+});
+
+test('CSV, ngày, tìm không dấu', () => {
+  const rows = [['A', 'Nguyễn, "Văn" A'], ['=1+1', 'x']];
+  assert.deepEqual(parseCSV(toCSV(rows)), [rows[0], ["'=1+1", 'x']]);
+  assert.deepEqual(parseCSV('a;b\r\n1;2'), [['a', 'b'], ['1', '2']]);
+  assert.equal(parseDate('5/3/2011'), '2011-03-05');
+  assert.equal(parseDate('31/02/2011'), null);
+  assert.ok(matches('dang ngoc', 'Đặng Ngọc Lan'));
+});
+
+test('escape HTML và định tuyến', () => {
+  assert.equal(String(html`<p>${'<img onerror=x>'}</p>`), '<p>&lt;img onerror=x&gt;</p>');
+  assert.equal(matchRoute([{ path: 'exams/:id/take' }], '#/exams/e1/take').params.id, 'e1');
+  assert.equal(matchRoute([{ path: '' }], '#/nope'), null);
+});
