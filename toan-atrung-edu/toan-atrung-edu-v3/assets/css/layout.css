@@ -1,0 +1,32 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14.5px/1.55 "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; }
+.app { display: flex; min-height: 100vh; }
+.sidebar { width: var(--sidebar-w); flex: none; background: var(--nav); color: var(--nav-text); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: 18px 12px; overflow-y: auto; }
+.brand { display: flex; gap: 10px; align-items: center; padding: 0 6px 18px; color: #fff; }
+.brand small { display: block; color: var(--nav-text); font-size: 11.5px; }
+.brand-mark { width: 38px; height: 38px; border-radius: 10px; background: var(--primary); display: grid; place-items: center; font-size: 22px; }
+.sidebar nav { display: flex; flex-direction: column; gap: 3px; }
+.sidebar nav a { display: flex; gap: 11px; align-items: center; padding: 9px 12px; border-radius: 9px; color: var(--nav-text); text-decoration: none; }
+.sidebar nav a:hover { background: rgba(255,255,255,.07); color: #fff; }
+.sidebar nav a[aria-current="page"] { background: var(--primary); color: #fff; font-weight: 600; }
+.nav-icon { width: 20px; text-align: center; }
+.nav-count { margin-left: auto; background: #e5484d; color: #fff; border-radius: 99px; padding: 0 7px; font-size: 11.5px; }
+.sidebar-foot { margin: auto 6px 0; padding-top: 16px; font-size: 11.5px; opacity: .7; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar { display: flex; align-items: center; gap: 12px; padding: 14px 28px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+.topbar h1 { margin: 0; font-size: 19px; }
+.today { margin-left: auto; color: var(--muted); font-size: 13px; }
+#view { padding: 24px 28px 48px; max-width: 1240px; width: 100%; outline: none;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 28px 28px; flex: 1; max-width: none; }
+#view > div { max-width: 1200px; margin: 0 auto; }
+.menu-btn { display: none; }
+.overlay { display: none; }
+@media (max-width: 880px) {
+  .sidebar { position: fixed; z-index: 20; left: 0; transform: translateX(-100%); visibility: hidden; transition: .2s; }
+  body.nav-open .sidebar { transform: none; visibility: visible; }
+  body.nav-open .overlay { display: block; position: fixed; inset: 0; background: rgba(10,18,40,.45); z-index: 15; }
+  .menu-btn { display: inline-grid; }
+  .topbar { padding: 12px 16px; }
+  #view { padding: 16px 16px 40px; }
+  .today { display: none; }
+}

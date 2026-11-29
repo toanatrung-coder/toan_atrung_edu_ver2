@@ -1,0 +1,340 @@
+-- TOÁN A.TRUNG EDU v3 — dán toàn bộ tệp này vào Supabase > SQL Editor rồi bấm Run.
+-- Chạy lại nhiều lần được, không làm mất dữ liệu.
+create extension if not exists pgcrypto with schema extensions;
+
+create or replace function public.new_code(n int) returns text language sql volatile as $$
+  -- bỏ các ký tự dễ nhầm: 0 O 1 I
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + floor(random() * 32)::int, 1), '') from generate_series(1, n)
+$$;
+
+create table if not exists public.teachers (user_id uuid primary key);
+
+create table if not exists public.classes (
+  id text primary key default gen_random_uuid()::text,
+  name text not null, grade text not null default '9', schedule text not null default '', room text not null default '', note text not null default '',
+  "joinCode" text not null unique default public.new_code(6),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.students (
+  id text primary key default gen_random_uuid()::text,
+  code text not null unique, name text not null, "classId" text not null references public.classes(id),
+  gender text not null default 'Nam', dob text not null default '', phone text not null default '', status text not null default 'active',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.student_secrets (
+  student_id text primary key references public.students(id) on delete cascade,
+  pin_hash text not null, failed int not null default 0, locked_until timestamptz
+);
+create table if not exists public.student_links (
+  user_id uuid primary key, student_id text not null references public.students(id) on delete cascade
+);
+create table if not exists public.lessons (
+  id text primary key default gen_random_uuid()::text,
+  title text not null, grade text not null default '9', chapter text not null default '', content text not null default '',
+  status text not null default 'draft', "classIds" jsonb not null default '[]', "updatedAt" text not null default '',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.materials (
+  id text primary key default gen_random_uuid()::text,
+  title text not null, type text not null default 'document', grade text not null default '9', url text not null default '',
+  "fileName" text not null default '', "fileData" text not null default '', description text not null default '',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.assignments (
+  id text primary key default gen_random_uuid()::text,
+  title text not null, "classId" text not null references public.classes(id) on delete cascade,
+  "dueDate" text not null, "maxScore" numeric not null default 10 check ("maxScore" > 0), description text not null default '',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.submissions (
+  id text primary key default gen_random_uuid()::text,
+  "assignmentId" text not null references public.assignments(id) on delete cascade,
+  "studentId" text not null references public.students(id) on delete cascade,
+  score numeric, note text not null default '', "answerText" text not null default '', photos jsonb not null default '[]',
+  "submittedAt" timestamptz, created_at timestamptz not null default now(),
+  unique ("assignmentId", "studentId")
+);
+create table if not exists public.exams (
+  id text primary key default gen_random_uuid()::text,
+  title text not null, "classId" text not null references public.classes(id) on delete cascade,
+  date text not null, duration int not null default 15 check (duration > 0),
+  questions jsonb not null default '[]', "isOpen" boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists public."examResults" (
+  id text primary key default gen_random_uuid()::text,
+  "examId" text not null references public.exams(id) on delete cascade,
+  "studentId" text not null references public.students(id) on delete cascade,
+  score numeric, source text not null default 'manual', note text not null default '',
+  answers jsonb not null default '{}', photos jsonb not null default '[]', questions jsonb not null default '[]',
+  "startedAt" timestamptz, "submittedAt" timestamptz, late boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique ("examId", "studentId")
+);
+create table if not exists public.notifications (
+  id text primary key default gen_random_uuid()::text,
+  title text not null, body text not null default '', "classId" text not null default '',
+  "createdAt" text not null default '', read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+-- v3: buổi học gồm nhiều phần + tiến độ (thêm cột/bảng, giữ nguyên dữ liệu cũ)
+alter table public.lessons add column if not exists sections jsonb not null default '[]';
+alter table public.lessons add column if not exists position int not null default 0;
+create table if not exists public."lessonProgress" (
+  id text primary key default gen_random_uuid()::text,
+  "lessonId" text not null references public.lessons(id) on delete cascade,
+  "studentId" text not null references public.students(id) on delete cascade,
+  "sectionId" text not null,
+  best int, done boolean not null default false, attempts int not null default 0,
+  "updatedAt" timestamptz not null default now(), created_at timestamptz not null default now(),
+  unique ("lessonId", "studentId", "sectionId")
+);
+
+------------------------------------------------------------------ Phân quyền
+create or replace function public.is_teacher() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.teachers where user_id = auth.uid())
+$$;
+
+create or replace function public.current_student_id() returns text
+language sql stable security definer set search_path = '' as $$
+  select s.id from public.student_links l join public.students s on s.id = l.student_id
+  where l.user_id = auth.uid() and s.status = 'active'
+$$;
+
+-- Học sinh KHÔNG được đọc/ghi thẳng bảng nào; mọi thứ đi qua các hàm bên dưới.
+do $$
+declare t text;
+begin
+  foreach t in array array['teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from anon, authenticated', t);
+    execute format('drop policy if exists teacher_all on public.%I', t);
+    if t not in ('teachers','student_secrets','student_links') then
+      execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+      execute format('create policy teacher_all on public.%I for all to authenticated using (public.is_teacher()) with check (public.is_teacher())', t);
+    end if;
+  end loop;
+end $$;
+
+------------------------------------------------------------------ Hàm dùng chung
+create or replace function public.who_am_i() returns json
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if public.is_teacher() then return json_build_object('role', 'teacher'); end if;
+  if public.current_student_id() is not null then return json_build_object('role', 'student'); end if;
+  return json_build_object('role', null);
+end $$;
+
+------------------------------------------------------------------ Giáo viên
+create or replace function public.set_student_pin(p_student_id text, p_pin text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_teacher() then raise exception 'Chỉ giáo viên được cấp PIN.'; end if;
+  if p_pin !~ '^[0-9]{6}$' then raise exception 'PIN phải gồm 6 chữ số.'; end if;
+  insert into public.student_secrets (student_id, pin_hash)
+  values (p_student_id, extensions.crypt(p_pin, extensions.gen_salt('bf')))
+  on conflict (student_id) do update set pin_hash = excluded.pin_hash, failed = 0, locked_until = null;
+  delete from public.student_links where student_id = p_student_id; -- đăng xuất các thiết bị cũ
+end $$;
+
+------------------------------------------------------------------ Học sinh
+-- Lỗi được TRẢ VỀ (không raise) để bộ đếm nhập sai không bị hoàn tác.
+create or replace function public.join_class(p_class_code text, p_student_code text, p_pin text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id text; v_secret public.student_secrets%rowtype;
+  v_wrong json := json_build_object('error', 'Mã lớp, mã học sinh hoặc PIN không đúng.');
+begin
+  if auth.uid() is null then return json_build_object('error', 'Phiên đăng nhập không hợp lệ.'); end if;
+  select s.id into v_id from public.students s join public.classes c on c.id = s."classId"
+   where upper(c."joinCode") = upper(trim(p_class_code)) and upper(s.code) = upper(trim(p_student_code)) and s.status = 'active';
+  if v_id is null then return v_wrong; end if;
+  select * into v_secret from public.student_secrets where student_id = v_id for update;
+  if not found then return v_wrong; end if;
+  if v_secret.locked_until > now() then
+    return json_build_object('error', 'Nhập sai quá nhiều lần. Hãy thử lại sau 15 phút.');
+  end if;
+  if extensions.crypt(p_pin, v_secret.pin_hash) <> v_secret.pin_hash then
+    update public.student_secrets set
+      failed = case when failed >= 4 then 0 else failed + 1 end,
+      locked_until = case when failed >= 4 then now() + interval '15 minutes' else null end
+    where student_id = v_id;
+    return v_wrong;
+  end if;
+  update public.student_secrets set failed = 0, locked_until = null where student_id = v_id;
+  insert into public.student_links (user_id, student_id) values (auth.uid(), v_id)
+  on conflict (user_id) do update set student_id = excluded.student_id;
+  return json_build_object('ok', true);
+end $$;
+
+create or replace function public.require_student() returns public.students
+language plpgsql stable security definer set search_path = '' as $$
+declare v public.students%rowtype;
+begin
+  select * into v from public.students where id = public.current_student_id();
+  if not found then raise exception 'Bạn cần đăng nhập lại.'; end if;
+  return v;
+end $$;
+
+-- Bỏ đáp án trước khi gửi cho học sinh
+create or replace function public.public_sections(p_sections jsonb) returns jsonb
+language sql immutable set search_path = '' as $$
+  select coalesce(jsonb_agg(s.value || jsonb_build_object('questions',
+    (select coalesce(jsonb_agg(q.value - 'answer' order by q.ordinality), '[]') from jsonb_array_elements(coalesce(s.value -> 'questions', '[]')) with ordinality q)) order by s.ordinality), '[]')
+  from jsonb_array_elements(p_sections) with ordinality s
+$$;
+
+create or replace function public.student_home() returns json
+language plpgsql stable security definer set search_path = '' as $$
+declare me public.students; cls public.classes%rowtype;
+begin
+  me := public.require_student();
+  select * into cls from public.classes where id = me."classId";
+  return json_build_object(
+    'student', json_build_object('id', me.id, 'code', me.code, 'name', me.name),
+    'class', json_build_object('id', cls.id, 'name', cls.name, 'schedule', cls.schedule, 'room', cls.room),
+    'lessons', (select coalesce(json_agg(to_jsonb(l) || jsonb_build_object('sections', public.public_sections(l.sections)) order by l.position, l.created_at, l.id), '[]') from public.lessons l where l.status = 'published' and l."classIds" ? cls.id),
+    'progress', (select coalesce(json_agg(p), '[]') from public."lessonProgress" p where p."studentId" = me.id),
+    'materials', (select coalesce(json_agg(m order by m.created_at desc), '[]') from public.materials m where m.grade = cls.grade),
+    'assignments', (select coalesce(json_agg(a order by a."dueDate" desc), '[]') from public.assignments a where a."classId" = cls.id),
+    'submissions', (select coalesce(json_agg(s), '[]') from public.submissions s join public.assignments a on a.id = s."assignmentId" where s."studentId" = me.id and a."classId" = cls.id),
+    -- KHÔNG trả về questions (có đáp án)
+    'exams', (select coalesce(json_agg(json_build_object('id', e.id, 'title', e.title, 'date', e.date, 'duration', e.duration, 'isOpen', e."isOpen", 'questionCount', jsonb_array_length(e.questions)) order by e.date desc), '[]') from public.exams e where e."classId" = cls.id),
+    'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt")), '[]') from public."examResults" r where r."studentId" = me.id),
+    'notifications', (select coalesce(json_agg(n order by n."createdAt" desc, n.created_at desc), '[]') from public.notifications n where n."classId" in ('', cls.id))
+  );
+end $$;
+
+create or replace function public.check_photos(p_photos jsonb, p_student text) returns void
+language plpgsql immutable set search_path = '' as $$
+declare v text;
+begin
+  if jsonb_typeof(p_photos) <> 'array' or jsonb_array_length(p_photos) > 6 then raise exception 'Tối đa 6 ảnh.'; end if;
+  for v in select jsonb_array_elements_text(p_photos) loop
+    if left(v, length(p_student) + 1) <> p_student || '/' or substr(v, length(p_student) + 2) !~ '^[A-Za-z0-9-]+\.jpg$' then
+      raise exception 'Ảnh không hợp lệ.';
+    end if;
+  end loop;
+end $$;
+
+create or replace function public.submit_assignment(p_id text, p_text text, p_photos jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me public.students;
+begin
+  me := public.require_student();
+  if not exists (select 1 from public.assignments where id = p_id and "classId" = me."classId") then raise exception 'Không tìm thấy bài tập.'; end if;
+  if exists (select 1 from public.submissions where "assignmentId" = p_id and "studentId" = me.id and score is not null) then
+    raise exception 'Bài đã được chấm, không nộp lại được.';
+  end if;
+  perform public.check_photos(p_photos, me.id);
+  if length(p_text) > 10000 then raise exception 'Bài làm quá dài.'; end if;
+  if trim(p_text) = '' and jsonb_array_length(p_photos) = 0 then raise exception 'Hãy gõ câu trả lời hoặc thêm ảnh.'; end if;
+  insert into public.submissions ("assignmentId", "studentId", "answerText", photos, "submittedAt")
+  values (p_id, me.id, p_text, p_photos, now())
+  on conflict ("assignmentId", "studentId") do update set "answerText" = excluded."answerText", photos = excluded.photos, "submittedAt" = now();
+end $$;
+
+create or replace function public.start_exam(p_id text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare me public.students; ex public.exams%rowtype; r public."examResults"%rowtype;
+begin
+  me := public.require_student();
+  select * into ex from public.exams where id = p_id and "classId" = me."classId";
+  if not found then raise exception 'Không tìm thấy bài kiểm tra.'; end if;
+  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id;
+  if r."submittedAt" is not null or r.score is not null then raise exception 'Em đã hoàn thành bài này.'; end if;
+  if not ex."isOpen" then raise exception 'Bài kiểm tra chưa mở hoặc đã đóng.'; end if;
+  if jsonb_array_length(ex.questions) = 0 then raise exception 'Bài chưa có câu hỏi.'; end if;
+  if r.id is null then
+    -- chụp lại đề tại thời điểm bắt đầu, giáo viên sửa đề sau đó không làm lệch điểm
+    insert into public."examResults" ("examId", "studentId", source, questions, "startedAt")
+    values (p_id, me.id, 'online', ex.questions, now())
+    on conflict ("examId", "studentId") do nothing;
+    select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id;
+  end if;
+  return json_build_object(
+    'title', ex.title,
+    'secondsLeft', greatest(0, floor(extract(epoch from r."startedAt" + make_interval(mins => ex.duration) - now()))),
+    'questions', (select json_agg(q.value - 'answer' order by q.ordinality) from jsonb_array_elements(r.questions) with ordinality q));
+end $$;
+
+create or replace function public.submit_exam(p_id text, p_answers jsonb, p_photos jsonb) returns json
+language plpgsql security definer set search_path = '' as $$
+declare
+  me public.students; ex public.exams%rowtype; r public."examResults"%rowtype;
+  v_total int; v_essay int; v_correct int; v_score numeric; v_late boolean;
+begin
+  me := public.require_student();
+  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id for update;
+  if not found or r."startedAt" is null then raise exception 'Em chưa bắt đầu bài này.'; end if;
+  if r."submittedAt" is not null or r.score is not null then raise exception 'Em đã nộp bài này.'; end if;
+  select * into ex from public.exams where id = p_id;
+  perform public.check_photos(p_photos, me.id);
+  if jsonb_typeof(p_answers) <> 'object' or length(p_answers::text) > 60000 then raise exception 'Bài làm không hợp lệ.'; end if;
+  select count(*),
+         count(*) filter (where q ->> 'type' = 'text'),
+         count(*) filter (where coalesce(q ->> 'type', 'mc') = 'mc' and p_answers -> (q ->> 'id') = q -> 'answer')
+    into v_total, v_essay, v_correct from jsonb_array_elements(r.questions) q;
+  -- có câu tự luận thì chờ giáo viên chấm
+  v_score := case when v_essay = 0 and v_total > 0 then round(v_correct * 10.0 / v_total, 2) end;
+  v_late := now() > r."startedAt" + make_interval(mins => ex.duration, secs => 60);
+  update public."examResults" set answers = p_answers, photos = p_photos, score = v_score, late = v_late, "submittedAt" = now() where id = r.id;
+  return json_build_object('score', v_score, 'correct', v_correct, 'multipleChoice', v_total - v_essay);
+end $$;
+
+-- Làm bài tập cuối phần (hoặc đánh dấu đã học nếu phần không có câu hỏi)
+create or replace function public.submit_section(p_lesson text, p_section text, p_answers jsonb) returns json
+language plpgsql security definer set search_path = '' as $$
+declare
+  me public.students; l public.lessons%rowtype; sec jsonb;
+  v_total int; v_correct int; v_percent int; v_results json; v_best int; v_done boolean;
+begin
+  me := public.require_student();
+  select * into l from public.lessons where id = p_lesson and status = 'published' and "classIds" ? me."classId";
+  if not found then raise exception 'Không tìm thấy buổi học.'; end if;
+  if jsonb_array_length(l.sections) = 0 and p_section = 'main' then
+    sec := '{"id":"main","questions":[]}';
+  else
+    select value into sec from jsonb_array_elements(l.sections) where value ->> 'id' = p_section;
+  end if;
+  if sec is null then raise exception 'Không tìm thấy phần học.'; end if;
+  if jsonb_typeof(p_answers) <> 'object' or length(p_answers::text) > 5000 then raise exception 'Bài làm không hợp lệ.'; end if;
+  select count(*), count(*) filter (where p_answers -> (q ->> 'id') = q -> 'answer'),
+         coalesce(json_object_agg(q ->> 'id', coalesce(p_answers -> (q ->> 'id') = q -> 'answer', false)), '{}')
+    into v_total, v_correct, v_results from jsonb_array_elements(coalesce(sec -> 'questions', '[]')) q;
+  if v_total > 0 then v_percent := floor(v_correct * 100.0 / v_total); end if;
+  v_done := v_total = 0 or v_percent >= 50;
+  insert into public."lessonProgress" as p ("lessonId", "studentId", "sectionId", best, done, attempts)
+  values (p_lesson, me.id, p_section, v_percent, v_done, 1)
+  on conflict ("lessonId", "studentId", "sectionId") do update set
+    best = greatest(p.best, excluded.best), done = p.done or excluded.done, attempts = p.attempts + 1, "updatedAt" = now()
+  returning best, done into v_best, v_done;
+  return json_build_object('total', v_total, 'correct', v_correct, 'percent', v_percent, 'best', v_best, 'done', v_done, 'results', v_results);
+end $$;
+
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
+    and p.proname in ('new_code','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section') loop
+    execute format('revoke execute on function %s from public, anon', f.sig);
+    execute format('grant execute on function %s to authenticated', f.sig);
+  end loop;
+end $$;
+
+------------------------------------------------------------------ Kho ảnh bài làm (riêng tư)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('work', 'work', false, 2097152, array['image/jpeg'])
+on conflict (id) do nothing;
+
+drop policy if exists work_upload on storage.objects;
+create policy work_upload on storage.objects for insert to authenticated
+  with check (bucket_id = 'work' and (storage.foldername(name))[1] = public.current_student_id());
+drop policy if exists work_read on storage.objects;
+create policy work_read on storage.objects for select to authenticated
+  using (bucket_id = 'work' and (public.is_teacher() or (storage.foldername(name))[1] = public.current_student_id()));
+drop policy if exists work_delete on storage.objects;
+create policy work_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'work' and public.is_teacher());

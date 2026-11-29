@@ -1,0 +1,222 @@
+import { html } from '../core/html.js';
+import { db, isCloud } from '../data/db.js';
+import { photoSlots, loadPhotos } from '../ui/photos.js';
+import { reviewForm, bindReview } from './review.js';
+import { newId } from '../data/storageAdapter.js';
+import { removeExam } from '../domain/relations.js';
+import { gradeExam, isEssay } from '../domain/grading.js';
+import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
+import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
+import { classOptions, classMap, requireClasses } from './shared.js';
+import { scoreSheet, saveScores } from './scoreSheet.js';
+
+const LETTERS = ['A', 'B', 'C', 'D'];
+
+async function editExam(current, done) {
+  const classes = await db.list('classes');
+  requireClasses(classes);
+  formModal({
+    title: current ? 'Sửa bài kiểm tra' : 'Tạo bài kiểm tra',
+    values: current ?? { classId: classes[0].id, date: toISODate(), duration: 15 },
+    fields: [
+      { name: 'title', label: 'Tên bài kiểm tra', required: true, full: true },
+      ...(current ? [] : [{ name: 'classId', label: 'Lớp', type: 'select', options: classOptions(classes) }]),
+      { name: 'date', label: 'Ngày kiểm tra', type: 'date', required: true },
+      { name: 'duration', label: 'Thời gian (phút)', type: 'number', min: 1, max: 180, step: 1, required: true },
+    ],
+    onSubmit: async (data) => {
+      const saved = current ? await db.update('exams', current.id, data) : await db.create('exams', { ...data, questions: [] });
+      toast('Đã lưu bài kiểm tra.');
+      done(saved);
+    },
+  });
+}
+
+function editQuestion(exam, question, refresh) {
+  const values = question
+    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0), ...Object.fromEntries((question.options ?? []).map((o, i) => ['o' + i, o])) }
+    : { type: 'mc', answer: '0' };
+  formModal({
+    title: question ? 'Sửa câu hỏi' : 'Thêm câu hỏi',
+    values,
+    fields: [
+      { name: 'type', label: 'Loại câu hỏi', type: 'select', options: [['mc', 'Trắc nghiệm'], ['text', 'Tự luận (gõ câu trả lời / chụp ảnh)']], full: true },
+      { name: 'text', label: 'Nội dung câu hỏi', type: 'textarea', rows: 3, required: true, full: true },
+      ...LETTERS.map((l, i) => ({ name: 'o' + i, label: 'Phương án ' + l, hint: 'Chỉ cho trắc nghiệm' })),
+      { name: 'answer', label: 'Đáp án đúng', type: 'select', options: LETTERS.map((l, i) => [String(i), l]) },
+    ],
+    onSubmit: async (d) => {
+      const base = { id: question?.id ?? newId(), type: d.type, text: d.text };
+      const options = [d.o0, d.o1, d.o2, d.o3];
+      if (d.type === 'mc' && options.some((o) => !o)) throw new Error('Câu trắc nghiệm cần đủ 4 phương án.');
+      const next = d.type === 'mc' ? { ...base, options, answer: Number(d.answer) } : base;
+      const fresh = await db.get('exams', exam.id);
+      const questions = question ? fresh.questions.map((q) => (q.id === question.id ? next : q)) : [...fresh.questions, next];
+      await db.update('exams', exam.id, { questions });
+      toast('Đã lưu câu hỏi.');
+      refresh();
+    },
+  });
+}
+
+export async function examsPage(view, { refresh }) {
+  const [exams, classes, results] = await Promise.all(['exams', 'classes', 'examResults'].map((n) => db.list(n)));
+  const names = classMap(classes);
+  view.innerHTML = String(html`
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Tìm bài kiểm tra..." aria-label="Tìm bài kiểm tra">
+      <select id="cls" aria-label="Lớp">${options([['', 'Tất cả lớp'], ...classOptions(classes)])}</select>
+      <span class="spacer"></span><button class="btn primary" data-action="add">+ Tạo bài kiểm tra</button>
+    </div><section class="card" id="list"></section>`);
+  const draw = () => {
+    const q = view.querySelector('#q').value;
+    const cls = view.querySelector('#cls').value;
+    const rows = exams.filter((e) => (!cls || e.classId === cls) && matches(q, e.title)).sort((a, b) => b.date.localeCompare(a.date));
+    view.querySelector('#list').innerHTML = String(table(['Bài kiểm tra', 'Lớp', 'Ngày', 'Thời gian', 'Số câu', 'Đã có điểm', ''], rows.map((e) => html`
+      <tr><td><a href="#/exams/${e.id}">${e.title}</a></td><td>${names.get(e.classId)}</td><td>${formatDate(e.date)}</td><td>${e.duration} phút</td><td>${e.questions.length}</td><td>${results.filter((r) => r.examId === e.id && r.score != null).length}${results.some((r) => r.examId === e.id && r.submittedAt && r.score == null) ? ' · có bài chờ chấm' : ''}</td>
+      <td><div class="actions"><a class="btn sm" href="#/exams/${e.id}">Quản lý</a>${!isCloud && e.questions.length ? html`<a class="btn sm primary" href="#/exams/${e.id}/take">Làm bài</a>` : ''}${isCloud && e.isOpen ? html`<span class="badge success">Đang mở</span>` : ''}<button class="btn sm danger" data-action="del" data-id="${e.id}">Xóa</button></div></td></tr>`), 'Không có bài kiểm tra phù hợp.'));
+  };
+  view.querySelector('#q').addEventListener('input', draw);
+  view.querySelector('#cls').addEventListener('change', draw);
+  draw();
+  bindActions(view, {
+    add: () => editExam(null, (saved) => { location.hash = `#/exams/${saved.id}`; }),
+    del: async (id) => {
+      if (!(await confirmDialog('Xóa bài kiểm tra này và điểm liên quan?'))) return;
+      await removeExam(db, id);
+      toast('Đã xóa bài kiểm tra.');
+      refresh();
+    },
+  });
+}
+
+export async function examDetailPage(view, { params, refresh }) {
+  const exam = await db.get('exams', params.id);
+  if (!exam) { view.innerHTML = String(empty('Không tìm thấy bài kiểm tra.')); return; }
+  const [classes, students, results] = await Promise.all(['classes', 'students', 'examResults'].map((n) => db.list(n)));
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
+    <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút</div></section>
+    <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
+      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}\n<span class="muted">${isEssay(q) ? 'Tự luận' : q.options.map((o, j) => `${LETTERS[j]}. ${o}${j === q.answer ? ' ✓' : ''}`).join('   ')}</span></span>
+        <span class="actions"><button class="btn sm" data-action="editQ" data-id="${q.id}">Sửa</button><button class="btn sm danger" data-action="delQ" data-id="${q.id}">Xóa</button></span></li>`)}</ul>` : empty('Chưa có câu hỏi. Bạn vẫn có thể nhập điểm bài thi giấy bên dưới.')}
+      <div class="form-actions"><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
+    </section>
+    <section class="card"><h2>Bảng điểm (thang 10)</h2>${scoreSheet(students.filter((s) => s.classId === exam.classId), results.filter((r) => r.examId === exam.id), 10, (sid) => `#/exams/${exam.id}/review/${sid}`)}</section>`);
+  bindActions(view, {
+    edit: () => editExam(exam, refresh),
+    toggleOpen: async () => {
+      if (!exam.isOpen && !exam.questions.length) throw new Error('Hãy thêm câu hỏi trước khi mở.');
+      await db.update('exams', exam.id, { isOpen: !exam.isOpen });
+      toast(exam.isOpen ? 'Đã đóng bài.' : 'Đã mở bài cho học sinh.');
+      refresh();
+    },
+    addQ: () => editQuestion(exam, null, refresh),
+    editQ: (id) => editQuestion(exam, exam.questions.find((q) => q.id === id), refresh),
+    delQ: async (id) => {
+      if (!(await confirmDialog('Xóa câu hỏi này? Điểm đã lưu không được tính lại.'))) return;
+      await db.update('exams', exam.id, { questions: exam.questions.filter((q) => q.id !== id) });
+      refresh();
+    },
+    saveScores: async () => {
+      await saveScores(view, { collection: 'examResults', foreignKey: 'examId', parentId: exam.id, max: 10, extra: { source: 'manual' } });
+      refresh();
+    },
+  });
+}
+
+export async function takeExamPage(view, { params, onCleanup }) {
+  const exam = await db.get('exams', params.id);
+  if (!exam?.questions.length) { view.innerHTML = String(empty('Bài kiểm tra không tồn tại hoặc chưa có câu hỏi.')); return; }
+  const students = (await db.list('students')).filter((s) => s.classId === exam.classId && s.status === 'active')
+    .sort((a, b) => compareVietnameseName(a.name, b.name));
+
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/exams/${exam.id}">← Thoát</a></div>
+    <section class="card"><h2>${exam.title}</h2><p>${exam.questions.length} câu · ${exam.duration} phút</p>
+      <div class="toolbar"><select id="student" aria-label="Học sinh">${options([['', 'Làm thử (không lưu điểm)'], ...students.map((s) => [s.id, s.name])])}</select><button class="btn primary" data-action="start">Bắt đầu</button></div>
+    </section><div id="paper"></div>`);
+
+  let timer = null, deadline = 0, studentId = '', finished = false;
+  onCleanup(() => clearInterval(timer));
+  const paper = view.querySelector('#paper');
+
+  async function submit() {
+    if (finished) return;
+    finished = true;
+    clearInterval(timer);
+    const answers = {};
+    for (const q of exam.questions) {
+      const picked = paper.querySelector(`input[name="q-${q.id}"]:checked`);
+      if (picked) answers[q.id] = Number(picked.value);
+      const typed = paper.querySelector(`textarea[name="q-${q.id}"]`);
+      if (typed) answers[q.id] = typed.value;
+    }
+    const result = gradeExam(exam.questions, answers);
+    if (studentId) {
+      const old = (await db.list('examResults')).find((r) => r.examId === exam.id && r.studentId === studentId);
+      const row = { examId: exam.id, studentId, score: result.score, source: 'online', answers, questions: exam.questions, submittedAt: new Date().toISOString() };
+      if (old) await db.update('examResults', old.id, row);
+      else await db.create('examResults', row);
+    }
+    exam.questions.forEach((q) => {
+      paper.querySelectorAll(`input[name="q-${q.id}"]`).forEach((input) => {
+        input.disabled = true;
+        if (Number(input.value) === q.answer) input.parentElement.classList.add('correct');
+        else if (input.checked) input.parentElement.classList.add('wrong');
+      });
+    });
+    paper.querySelector('.form-actions').remove();
+    paper.querySelector('#timer').textContent = 'Đã nộp';
+    paper.insertAdjacentHTML('afterbegin', String(html`<section class="card"><h2>${result.score === null ? 'Đã nộp, chờ giáo viên chấm' : `Kết quả: ${formatScore(result.score)} điểm`}</h2><p>Đúng ${result.correct}/${result.total} câu. ${studentId ? 'Điểm đã được lưu.' : 'Lượt làm thử, không lưu điểm.'}</p></section>`));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  const tick = () => {
+    const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    paper.querySelector('#timer').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    if (left === 0) submit();
+  };
+
+  bindActions(view, {
+    start: async (_, button) => {
+      studentId = view.querySelector('#student').value;
+      if (studentId && (await db.list('examResults')).some((r) => r.examId === exam.id && r.studentId === studentId)
+        && !(await confirmDialog('Học sinh này đã có điểm. Làm lại sẽ ghi đè điểm cũ.', 'Tiếp tục'))) return;
+      button.disabled = true;
+      view.querySelector('#student').disabled = true;
+      paper.innerHTML = String(html`<section class="card"><div class="timer" id="timer"></div>
+        ${exam.questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
+          ${isEssay(q) ? html`<textarea name="q-${q.id}" rows="4" aria-label="Câu trả lời"></textarea>` : q.options.map((o, j) => html`<label><input type="radio" name="q-${q.id}" value="${j}"> ${LETTERS[j]}. ${o}</label>`)}</fieldset>`)}
+        <div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
+      deadline = Date.now() + exam.duration * 60000;
+      tick();
+      timer = setInterval(tick, 500);
+    },
+    submit: async () => {
+      if (await confirmDialog('Nộp bài kiểm tra?', 'Nộp bài')) await submit();
+    },
+  });
+}
+
+export async function examReviewPage(view, { params, refresh, onCleanup }) {
+  const exam = await db.get('exams', params.id);
+  const student = await db.get('students', params.studentId);
+  const r = (await db.list('examResults')).find((x) => x.examId === params.id && x.studentId === params.studentId);
+  if (!exam || !student || !r?.submittedAt) { view.innerHTML = String(empty('Không tìm thấy bài nộp.')); return; }
+  const questions = r.questions?.length ? r.questions : exam.questions;
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/exams/${exam.id}">← Bảng điểm</a></div>
+    <section class="card"><h2>${student.name} · ${exam.title}</h2>
+      <p class="muted">Nộp lúc ${new Date(r.submittedAt).toLocaleString('vi-VN')}${r.late ? ' · NỘP TRỄ GIỜ' : ''}</p>
+      ${questions.map((q, i) => {
+        const a = r.answers?.[q.id];
+        return html`<div class="question"><b class="prose">Câu ${i + 1}. ${q.text}</b>
+          ${isEssay(q) ? html`<div class="prose answer">${a || '(không gõ câu trả lời)'}</div>`
+            : html`<div>Chọn: ${a === undefined ? '(bỏ trống)' : `${LETTERS[a]}. ${q.options[a]}`} ${a === q.answer ? html`<span class="badge success">Đúng</span>` : html`<span class="badge danger">Sai · đáp án ${LETTERS[q.answer]}</span>`}</div>`}</div>`;
+      })}
+      ${photoSlots(r.photos)}</section>
+    ${reviewForm(r, 10)}`);
+  loadPhotos(view, onCleanup);
+  bindReview(view, 'examResults', r.id, 10, refresh);
+}
