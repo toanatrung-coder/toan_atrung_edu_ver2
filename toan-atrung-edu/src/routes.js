@@ -1,7 +1,8 @@
+import { teachersPage } from './features/teachers.js';
 import { dashboardPage } from './features/dashboard.js';
 import { classesPage, classDetailPage } from './features/classes.js';
 import { studentsPage, studentDetailPage } from './features/students.js';
-import { lessonsPage, lessonDetailPage } from './features/lessons.js';
+import { lessonsPage, lessonDetailPage, lessonPreviewPage, progressPage } from './features/lessons.js';
 import { materialsPage } from './features/materials.js';
 import { assignmentsPage, assignmentDetailPage, assignmentReviewPage } from './features/assignments.js';
 import { examsPage, examDetailPage, takeExamPage, examReviewPage } from './features/exams.js';
@@ -18,6 +19,9 @@ export const routes = [
   { path: 'students/:id', title: 'Hồ sơ học sinh', page: studentDetailPage },
   { path: 'lessons', title: 'Bài giảng', page: lessonsPage, nav: '📖' },
   { path: 'lessons/:id', title: 'Nội dung bài giảng', page: lessonDetailPage },
+  { path: 'lessons/:id/preview', title: 'Xem thử', page: lessonPreviewPage },
+  { path: 'lessons/:id/preview/:sectionId', title: 'Xem thử', page: lessonPreviewPage },
+  { path: 'progress', title: 'Tiến độ học', page: progressPage },
   { path: 'materials', title: 'Kho học liệu', page: materialsPage, nav: '🗂️' },
   { path: 'assignments', title: 'Bài tập', page: assignmentsPage, nav: '✏️' },
   { path: 'assignments/:id', title: 'Chấm bài tập', page: assignmentDetailPage },
@@ -28,5 +32,6 @@ export const routes = [
   { path: 'exams/:id/review/:studentId', title: 'Bài làm', page: examReviewPage },
   { path: 'results', title: 'Kết quả học tập', page: resultsPage, nav: '📊' },
   { path: 'notifications', title: 'Thông báo', page: notificationsPage, nav: '🔔' },
+  { path: 'teachers', title: 'Giáo viên', page: teachersPage, nav: '🧑‍🏫', adminOnly: true, cloudOnly: true },
   { path: 'settings', title: 'Cài đặt & dữ liệu', page: settingsPage, nav: '⚙️' },
 ];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createLocalAdapter, DB_KEY } from '../src/data/storageAdapter.js';
 import { seed } from '../src/data/seed.js';
 import { removeClass, removeStudent } from '../src/domain/relations.js';
-import { gradeExam, studentSummary } from '../src/domain/grading.js';
+import { gradeExam, studentSummary, tfRatio } from '../src/domain/grading.js';
 import { parseCSV, toCSV, parseDate, matches } from '../src/domain/format.js';
 import { html } from '../src/core/html.js';
 import { matchRoute } from '../src/core/router.js';
@@ -68,4 +68,42 @@ test('escape HTML và định tuyến', () => {
   assert.equal(String(html`<p>${'<img onerror=x>'}</p>`), '<p>&lt;img onerror=x&gt;</p>');
   assert.equal(matchRoute([{ path: 'exams/:id/take' }], '#/exams/e1/take').params.id, 'e1');
   assert.equal(matchRoute([{ path: '' }], '#/nope'), null);
+});
+
+test('nhận diện link xem trực tiếp', async () => {
+  const { mediaFor, contentParts } = await import('../src/domain/media.js');
+  const yt = 'https://www.youtube-nocookie.com/embed/abc_123';
+  for (const u of ['https://www.youtube.com/watch?v=abc_123&t=5', 'https://youtu.be/abc_123?si=x', 'https://youtube.com/shorts/abc_123']) assert.equal(mediaFor(u).src, yt);
+  assert.equal(mediaFor('https://drive.google.com/file/d/XyZ/view?usp=sharing').src, 'https://drive.google.com/file/d/XyZ/preview');
+  assert.equal(mediaFor('https://docs.google.com/presentation/d/AA/edit#slide=1').src, 'https://docs.google.com/presentation/d/AA/preview');
+  assert.equal(mediaFor('http://a.com/x.pdf').src, 'https://a.com/x.pdf');
+  for (const u of ['javascript:alert(1)', 'https://evil.com/youtube.com/watch?v=1', 'https://drive.google.com/drive/folders/abc', 'abc']) assert.equal(mediaFor(u), null);
+  assert.deepEqual(contentParts('Mở đầu\nhttps://youtu.be/abc_123\nKết').map((p) => Boolean(p.media)), [false, true, false]);
+});
+
+test('lộ trình: sao, tiến độ, dữ liệu cũ chưa có bảng tiến độ', async () => {
+  const { starsFor, lessonStatus, gradeSection, sectionsOf } = await import('../src/domain/learning.js');
+  assert.deepEqual([null, 49, 50, 70, 90].map(starsFor), [0, 0, 1, 2, 3]);
+  assert.equal(sectionsOf({ title: 'A', content: 'x' })[0].id, 'main');
+  const lesson = { id: 'l', sections: [{ id: 'a', questions: [{ id: 'q', answer: 1 }] }, { id: 'b', questions: [] }] };
+  const st = lessonStatus(lesson, [{ lessonId: 'l', sectionId: 'a', best: 100, done: true }]);
+  assert.deepEqual([st.done, st.total, st.complete, st.stars, st.maxStars], [1, 2, false, 3, 3]);
+  assert.equal(gradeSection(lesson.sections[0].questions, { q: 0 }).done, false);
+  const store = memory();
+  const old = seed(); delete old.lessonProgress; old.classes.push({ id: 'giu-lai', name: 'x' });
+  store.setItem(DB_KEY, JSON.stringify(old));
+  assert.ok(await createLocalAdapter(store, seed).get('classes', 'giu-lai'));
+});
+
+test('câu đúng/sai: 4 ý theo thang 0 / 0,1 / 0,25 / 0,5 / 1', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map((k) => tfRatio(4, k)), [0, 0.1, 0.25, 0.5, 1]);
+  assert.equal(tfRatio(3, 2).toFixed(3), '0.667');
+  const tf = { id: 't', type: 'tf', statements: [{ text: 'a', answer: true }, { text: 'b', answer: false }, { text: 'c', answer: true }, { text: 'd', answer: false }] };
+  assert.deepEqual(gradeExam([tf], { t: [true, false, true, false] }), { correct: 1, total: 1, score: 10 });
+  assert.equal(gradeExam([tf], { t: [true, false, true, true] }).correct, 0.5);
+  assert.equal(gradeExam([tf], { t: [null, null, null, null] }).score, 0);
+  assert.equal(gradeExam([tf], {}).score, 0);
+  const mixed = gradeExam([tf, { id: 'm', answer: 1 }], { t: [true, false, true, false], m: 1 });
+  assert.equal(mixed.score, 10);
+  assert.equal(gradeExam([tf, { id: 'e', type: 'text' }], { t: [true, false, true, false] }).score, null);
 });

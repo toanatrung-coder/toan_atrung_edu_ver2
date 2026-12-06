@@ -6,6 +6,7 @@ async function removeWhere(db, name, test) {
 export async function removeStudent(db, id) {
   await removeWhere(db, 'submissions', (x) => x.studentId === id);
   await removeWhere(db, 'examResults', (x) => x.studentId === id);
+  await removeWhere(db, 'lessonProgress', (x) => x.studentId === id);
   await db.remove('students', id);
 }
 
@@ -30,4 +31,9 @@ export async function removeClass(db, id) {
     if (l.classIds.includes(id)) await db.update('lessons', l.id, { classIds: l.classIds.filter((c) => c !== id) });
   }
   await db.remove('classes', id);
+}
+
+export async function removeLesson(db, id) {
+  await removeWhere(db, 'lessonProgress', (x) => x.lessonId === id);
+  await db.remove('lessons', id);
 }

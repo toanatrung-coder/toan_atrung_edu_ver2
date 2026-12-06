@@ -25,7 +25,7 @@ if __name__ == "__main__":
     handler = functools.partial(Handler, directory=root)
     url = f"http://localhost:{PORT}"
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler) as server:
-        print(f"TOAN A.TRUNG EDU: {url}  (Ctrl+C de dung)")
+        print(f"QUANG TRUNG EDUCATION: {url}  (Ctrl+C de dung)")
         if not os.environ.get("NO_BROWSER"):
             webbrowser.open(url)
         try:

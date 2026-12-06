@@ -1,13 +1,15 @@
 // Giao diện học sinh. Chỉ gọi các hàm máy chủ (RPC), không đọc thẳng bảng.
-import { html, safeUrl } from '../core/html.js';
+import { html } from '../core/html.js';
 import { client } from '../data/db.js';
 import { formatDate, formatScore, toISODate } from '../domain/format.js';
 import { studentSummary } from '../domain/grading.js';
 import { badge, empty, table, bindActions, confirmDialog, toast } from '../ui/components.js';
+import { materialButtons, openViewer } from '../ui/viewer.js';
+import { roadmap, lessonPlayer, progressSummary } from '../ui/learning.js';
 import { uploadPhotos, photoSlots, loadPhotos } from '../ui/photos.js';
+import { answerInputs, collectAnswers, restoreAnswers } from '../ui/examPaper.js';
 
 const home = () => client.rpc('student_home');
-const LETTERS = ['A', 'B', 'C', 'D'];
 const photoInput = html`<label class="field">Ảnh bài làm (chụp hoặc chọn, tối đa 6 ảnh)<input type="file" id="photos" accept="image/*" multiple></label>`;
 
 function assignmentState(a, sub) {
@@ -22,7 +24,16 @@ function examState(e, r) {
   return badge('Chưa mở', 'neutral');
 }
 const assignmentRows = (d, list) => list.map((a) => html`<tr><td><a href="#/assignments/${a.id}">${a.title}</a></td><td>${formatDate(a.dueDate)}</td><td>${assignmentState(a, d.submissions.find((s) => s.assignmentId === a.id))}</td></tr>`);
-const examRows = (d, list) => list.map((e) => html`<tr><td><a href="#/exams/${e.id}">${e.title}</a></td><td>${formatDate(e.date)} · ${e.duration} phút</td><td>${examState(e, d.examResults.find((r) => r.examId === e.id))}</td></tr>`);
+const examAction = (e, r) => {
+  const done = r?.submittedAt || r?.score != null;
+  if (done) return html`<a class="btn sm" href="#/exams/${e.id}">Xem kết quả</a>`;
+  if (e.isOpen) return html`<a class="btn sm primary" href="#/exams/${e.id}/start">${r?.startedAt ? 'Làm tiếp' : 'Làm bài'}</a>`;
+  return html`<span class="muted">Chưa mở</span>`;
+};
+const examRows = (d, list) => list.map((e) => {
+  const r = d.examResults.find((x) => x.examId === e.id);
+  return html`<tr><td><a href="#/exams/${e.id}">${e.title}</a></td><td>${formatDate(e.date)} · ${e.duration} phút</td><td>${examState(e, r)}</td><td>${examAction(e, r)}</td></tr>`;
+});
 
 async function homePage(view) {
   const d = await home();
@@ -30,7 +41,8 @@ async function homePage(view) {
   const open = d.exams.filter((e) => e.isOpen && !d.examResults.some((r) => r.examId === e.id && (r.submittedAt || r.score != null)));
   view.innerHTML = String(html`
     <section class="card"><h2>Chào ${d.student.name}!</h2><div class="muted">${['Lớp ' + d.class.name, d.class.schedule, d.class.room].filter(Boolean).join(' · ')}</div></section>
-    <section class="card"><h2>Bài kiểm tra đang mở</h2>${table(['Bài', 'Thời gian', 'Trạng thái'], examRows(d, open), 'Không có bài kiểm tra đang mở.')}</section>
+    ${d.lessons.length ? html`<section class="card"><h2><a href="#/lessons">Lộ trình học của em →</a></h2>${progressSummary(d.lessons, d.progress ?? [])}</section>` : ''}
+    <section class="card"><h2>Bài kiểm tra đang mở</h2>${table(['Bài', 'Thời gian', 'Trạng thái', ''], examRows(d, open), 'Không có bài kiểm tra đang mở.')}</section>
     <section class="card"><h2>Bài tập chưa nộp</h2>${table(['Bài', 'Hạn', 'Trạng thái'], assignmentRows(d, todo), 'Em đã nộp hết bài tập.')}</section>
     <section class="card"><h2>Thông báo mới</h2>${d.notifications.length ? html`<ul class="list">${d.notifications.slice(0, 3).map((n) => html`<li><a href="#/notifications">${n.title}</a><span class="muted">${formatDate(n.createdAt)}</span></li>`)}</ul>` : empty('Chưa có thông báo.')}</section>`);
 }
@@ -78,10 +90,10 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
 
 async function examsPage(view) {
   const d = await home();
-  view.innerHTML = String(html`<section class="card">${table(['Bài kiểm tra', 'Ngày', 'Trạng thái'], examRows(d, d.exams), 'Chưa có bài kiểm tra.')}</section>`);
+  view.innerHTML = String(html`<section class="card">${table(['Bài kiểm tra', 'Ngày', 'Trạng thái', ''], examRows(d, d.exams), 'Chưa có bài kiểm tra.')}</section>`);
 }
 
-async function examPage(view, { params, refresh, onCleanup }) {
+async function examPage(view, { params, refresh, onCleanup }, { auto = false } = {}) {
   const d = await home();
   const exam = d.exams.find((x) => x.id === params.id);
   if (!exam) { view.innerHTML = String(empty('Không tìm thấy bài kiểm tra.')); return; }
@@ -99,19 +111,7 @@ async function examPage(view, { params, refresh, onCleanup }) {
   let timer = null, deadline = 0, questions = [], sending = false, uploaded = null;
   onCleanup(() => clearInterval(timer));
 
-  const collect = () => {
-    const answers = {};
-    for (const q of questions) {
-      if (q.type === 'text') {
-        const value = paper.querySelector(`textarea[name="q-${q.id}"]`).value.trim();
-        if (value) answers[q.id] = value;
-      } else {
-        const picked = paper.querySelector(`input[name="q-${q.id}"]:checked`);
-        if (picked) answers[q.id] = Number(picked.value);
-      }
-    }
-    return answers;
-  };
+  const collect = () => collectAnswers(paper, questions);
 
   async function submit() {
     if (sending) return;
@@ -150,16 +150,11 @@ async function examPage(view, { params, refresh, onCleanup }) {
       questions = data.questions;
       paper.innerHTML = String(html`<section class="card"><div class="timer sticky" id="timer"></div>
         ${questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
-          ${q.type === 'text' ? html`<textarea name="q-${q.id}" rows="5" maxlength="5000" aria-label="Câu trả lời câu ${i + 1}"></textarea>`
-            : q.options.map((o, j) => html`<label><input type="radio" name="q-${q.id}" value="${j}"> ${LETTERS[j]}. ${o}</label>`)}</fieldset>`)}
+          ${answerInputs(q, i)}</fieldset>`)}
         ${photoInput}<div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       let draft = {};
       try { draft = JSON.parse(localStorage.getItem(draftKey)) ?? {}; } catch { /* bỏ nháp hỏng */ }
-      for (const q of questions) {
-        if (draft[q.id] === undefined) continue;
-        if (q.type === 'text') paper.querySelector(`textarea[name="q-${q.id}"]`).value = draft[q.id];
-        else paper.querySelector(`input[name="q-${q.id}"][value="${Number(draft[q.id])}"]`)?.setAttribute('checked', '');
-      }
+      restoreAnswers(paper, questions, draft);
       paper.addEventListener('input', () => {
         try { localStorage.setItem(draftKey, JSON.stringify(collect())); } catch { /* bộ nhớ đầy */ }
       });
@@ -173,18 +168,32 @@ async function examPage(view, { params, refresh, onCleanup }) {
       if (await confirmDialog('Nộp bài? Sau khi nộp không sửa được.', 'Nộp bài')) await submit();
     },
   });
+
+  // Bấm "Làm bài" ở danh sách: mở thẳng đề. Lần đầu hỏi lại vì đồng hồ bắt đầu chạy.
+  const startButton = view.querySelector('[data-action=start]');
+  if (auto && startButton) {
+    if (r?.startedAt || (await confirmDialog(`Bắt đầu làm "${exam.title}"? Thời gian ${exam.duration} phút, đồng hồ chạy ngay và không dừng lại được.`, 'Bắt đầu'))) startButton.click();
+  }
 }
 
 async function lessonsPage(view) {
   const d = await home();
-  view.innerHTML = String(d.lessons.length ? html`${d.lessons.map((l) => html`<details class="card"><summary><b>${l.title}</b> <span class="muted">${l.chapter}</span></summary><div class="prose">${l.content}</div></details>`)}` : empty('Chưa có bài giảng.'));
+  view.innerHTML = String(roadmap(d.lessons, d.progress ?? []));
+}
+
+async function lessonPage(view, { params }) {
+  const d = await home();
+  lessonPlayer(view, {
+    lessons: d.lessons, lessonId: params.id, sectionId: params.sectionId, rows: d.progress ?? [], backHref: '#/lessons',
+    submit: (sectionId, answers) => client.rpc('submit_section', { p_lesson: params.id, p_section: sectionId, p_answers: answers }),
+  });
 }
 
 async function materialsPage(view) {
   const d = await home();
   view.innerHTML = String(d.materials.length ? html`<div class="grid">${d.materials.map((m) => html`<article class="card"><h3>${m.title}</h3><div class="muted">${m.description}</div>
-    <div class="actions">${String(m.fileData).startsWith('data:') ? html`<a class="btn sm primary" href="${m.fileData}" download="${m.fileName}">Tải về</a>` : ''}
-    ${safeUrl(m.url) ? html`<a class="btn sm primary" href="${safeUrl(m.url)}" target="_blank" rel="noopener noreferrer">Mở liên kết</a>` : ''}</div></article>`)}</div>` : empty('Chưa có học liệu.'));
+    <div class="actions">${materialButtons(m)}</div></article>`)}</div>` : empty('Chưa có học liệu.'));
+  bindActions(view, { view: (id) => openViewer(d.materials.find((m) => m.id === id)) });
 }
 
 async function scoresPage(view) {
@@ -207,12 +216,15 @@ async function notificationsPage(view) {
 
 export const studentRoutes = [
   { path: '', title: 'Trang của em', page: homePage, nav: '🏠' },
-  { path: 'lessons', title: 'Bài giảng', page: lessonsPage, nav: '📖' },
+  { path: 'lessons', title: 'Lộ trình học', page: lessonsPage, nav: '📖' },
+  { path: 'lessons/:id', title: 'Bài học', page: lessonPage },
+  { path: 'lessons/:id/:sectionId', title: 'Bài học', page: lessonPage },
   { path: 'materials', title: 'Học liệu', page: materialsPage, nav: '🗂️' },
   { path: 'assignments', title: 'Bài tập', page: assignmentsPage, nav: '✏️' },
   { path: 'assignments/:id', title: 'Nộp bài tập', page: assignmentPage },
   { path: 'exams', title: 'Kiểm tra', page: examsPage, nav: '📝' },
   { path: 'exams/:id', title: 'Bài kiểm tra', page: examPage },
+  { path: 'exams/:id/start', title: 'Làm bài kiểm tra', page: (view, ctx) => examPage(view, ctx, { auto: true }) },
   { path: 'results', title: 'Điểm của em', page: scoresPage, nav: '📊' },
   { path: 'notifications', title: 'Thông báo', page: notificationsPage, nav: '🔔' },
 ];

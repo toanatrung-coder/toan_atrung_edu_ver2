@@ -1,14 +1,17 @@
 import { html } from './core/html.js';
 import { client } from './data/db.js';
+import { me } from './data/session.js';
 
 export async function currentRole() {
   if (!client.hasSession()) return null;
-  return (await client.rpc('who_am_i')).role;
+  const info = await client.rpc('who_am_i');
+  Object.assign(me, { admin: Boolean(info.admin), userId: info.userId ?? null });
+  return info.role;
 }
 
 export function showLogin(view, onDone) {
   view.innerHTML = String(html`<div class="login">
-    <img class="login-logo" src="assets/img/logo.png" alt="Logo Toán A.Trung" width="180" height="180">
+    <img class="login-logo" src="assets/img/logo.png" alt="Logo Quang Trung Education" width="180" height="180">
     <section class="card"><h2>Học sinh đăng nhập</h2>
       <form id="student">
         <label class="field">Mã lớp<input name="classCode" required autocapitalize="characters" autocomplete="off"></label>
@@ -51,7 +54,7 @@ export function showLogin(view, onDone) {
     await client.signInTeacher(email, password);
     if ((await currentRole()) !== 'teacher') {
       await client.signOut();
-      throw new Error('Tài khoản này chưa được cấp quyền giáo viên (xem add-teacher.sql).');
+      throw new Error('Tài khoản này chưa được cấp quyền giáo viên (nhờ quản trị thêm ở mục Giáo viên).');
     }
   });
 }

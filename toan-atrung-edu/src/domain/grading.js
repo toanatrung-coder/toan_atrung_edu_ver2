@@ -30,11 +30,26 @@ export function studentSummary(studentId, { assignments, submissions, examResult
 }
 
 export const isEssay = (q) => q.type === 'text';
+export const isTf = (q) => q.type === 'tf';
+
+// Câu đúng/sai gồm nhiều ý. Đúng cả 4 ý: 1 điểm; 3 ý: 0,5; 2 ý: 0,25; 1 ý: 0,1 (quy chế thi THPT).
+// Số ý khác 4: chia theo tỉ lệ. Máy chủ (tf_ratio trong schema.sql) áp dụng cùng quy tắc.
+export function tfRatio(total, right) {
+  if (total === 4) return [0, 0.1, 0.25, 0.5, 1][right] ?? 0;
+  return total ? right / total : 0;
+}
+export const tfRight = (q, answer) => (q.statements ?? []).filter((s, i) => Array.isArray(answer) && answer[i] === s.answer).length;
+
+// Điểm của một câu tự chấm được: từ 0 đến 1.
+export function questionPoints(q, answer) {
+  if (isTf(q)) return tfRatio(q.statements?.length ?? 0, tfRight(q, answer));
+  return answer === q.answer ? 1 : 0;
+}
 
 // Có câu tự luận thì score = null (chờ giáo viên chấm). Máy chủ áp dụng cùng quy tắc.
 export function gradeExam(questions, answers) {
-  const mc = questions.filter((q) => !isEssay(q));
-  const correct = mc.filter((q) => answers[q.id] === q.answer).length;
-  const auto = questions.length && mc.length === questions.length;
-  return { correct, total: mc.length, score: auto ? round2((correct / mc.length) * 10) : (questions.length ? null : 0) };
+  const auto = questions.filter((q) => !isEssay(q));
+  const correct = round2(auto.reduce((sum, q) => sum + questionPoints(q, answers[q.id]), 0));
+  const full = questions.length && auto.length === questions.length;
+  return { correct, total: auto.length, score: full ? round2((correct / auto.length) * 10) : (questions.length ? null : 0) };
 }

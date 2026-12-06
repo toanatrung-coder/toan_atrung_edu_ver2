@@ -9,9 +9,9 @@ const day = (offset) => {
 
 export function seed() {
   const classes = [
-    { id: 'c9', name: '9A1', grade: '9', schedule: 'Thứ 2, 4 · 17:30', room: 'P.101', note: 'Ôn thi vào lớp 10' },
-    { id: 'c10', name: '10A2', grade: '10', schedule: 'Thứ 3, 5 · 17:30', room: 'P.102', note: '' },
-    { id: 'c12', name: '12A1', grade: '12', schedule: 'Thứ 7, CN · 08:00', room: 'P.201', note: 'Luyện thi tốt nghiệp THPT' },
+    { id: 'c9', name: '9A1', subject: 'math', grade: '9', schedule: 'Thứ 2, 4 · 17:30', room: 'P.101', note: 'Ôn thi vào lớp 10' },
+    { id: 'c10', name: '8A2', subject: 'math', grade: '8', schedule: 'Thứ 3, 5 · 17:30', room: 'P.102', note: '' },
+    { id: 'c12', name: 'Robot 5A', subject: 'coding', grade: '5', schedule: 'Thứ 7, CN · 08:00', room: 'P.201', note: 'Lập trình Scratch và robot cơ bản' },
   ];
   const names = {
     c9: ['Nguyễn Minh Anh', 'Trần Gia Bảo', 'Lê Khánh Chi', 'Phạm Đức Duy', 'Hoàng Thu Hà', 'Vũ Quang Huy'],
@@ -28,8 +28,8 @@ export function seed() {
   const assignments = [
     { id: 'a1', title: 'Hệ phương trình bậc nhất hai ẩn', classId: 'c9', dueDate: day(-5), maxScore: 10, description: 'Làm bài 1–5 trong phiếu.' },
     { id: 'a2', title: 'Phương trình bậc hai', classId: 'c9', dueDate: day(4), maxScore: 10, description: 'Giải các phương trình và áp dụng hệ thức Vi-ét.' },
-    { id: 'a3', title: 'Mệnh đề và tập hợp', classId: 'c10', dueDate: day(-3), maxScore: 10, description: '' },
-    { id: 'a4', title: 'Khảo sát hàm số bậc ba', classId: 'c12', dueDate: day(2), maxScore: 10, description: '' },
+    { id: 'a3', title: 'Hằng đẳng thức đáng nhớ', classId: 'c10', dueDate: day(-3), maxScore: 10, description: '' },
+    { id: 'a4', title: 'Scratch: vẽ hình vuông', classId: 'c12', dueDate: day(2), maxScore: 10, description: '' },
   ];
   const submissions = [];
   for (const a of assignments.filter((x) => x.dueDate < day(0))) {
@@ -46,9 +46,10 @@ export function seed() {
       q('q3', 'Tổng hai nghiệm của x² − 7x + 10 = 0 bằng', ['−7', '10', '7', '−10'], 2),
       q('q4', 'Phương trình x² + 1 = 0 có bao nhiêu nghiệm thực?', ['2', '1', 'Vô số', '0'], 3),
     ] },
-    { id: 'e2', title: 'Kiểm tra: Đạo hàm và ứng dụng', classId: 'c12', date: day(6), duration: 45, questions: [
-      q('q1', 'Đạo hàm của y = x³ là', ['3x²', 'x²', '3x', 'x⁴/4'], 0),
-      q('q2', 'Hàm số y = x² − 2x đạt cực tiểu tại', ['x = 0', 'x = 1', 'x = 2', 'x = −1'], 1),
+    { id: 'e2', title: 'Kiểm tra: Làm quen lập trình', classId: 'c12', date: day(6), duration: 45, questions: [
+      q('q1', 'Khối lệnh nào làm nhân vật di chuyển 10 bước?', ['di chuyển (10) bước', 'quay phải 10 độ', 'nói Xin chào', 'chờ 10 giây'], 0),
+      q('q2', 'Vòng lặp dùng để', ['Lặp lại các lệnh nhiều lần', 'Xóa nhân vật', 'Đổi tên dự án', 'Tắt máy tính'], 0),
+      { id: 'q3', type: 'tf', text: 'Với chương trình lặp 4 lần: di chuyển 100 bước, quay phải 90 độ, nhân vật vẽ ra:', statements: [{ text: 'Một hình vuông', answer: true }, { text: 'Một hình tam giác', answer: false }, { text: 'Góc quay mỗi lần là $90^\\circ$', answer: true }] },
     ] },
   ];
   const examResults = students.filter((s) => s.classId === 'c9').map((s, i) => (
@@ -58,22 +59,23 @@ export function seed() {
   return {
     version: SCHEMA_VERSION,
     classes, students, assignments, submissions, exams, examResults,
+    lessonProgress: [],
     lessons: [
-      { id: 'l1', title: 'Phương trình bậc hai một ẩn', grade: '9', chapter: 'Đại số', status: 'published', classIds: ['c9'], updatedAt: day(-6),
+      { id: 'l1', title: 'Phương trình bậc hai một ẩn', subject: 'math', grade: '9', chapter: 'Đại số', status: 'published', classIds: ['c9'], updatedAt: day(-6),
         content: '1. Dạng tổng quát: ax² + bx + c = 0 (a ≠ 0)\n2. Biệt thức: Δ = b² − 4ac\n   • Δ > 0: hai nghiệm x = (−b ± √Δ) / 2a\n   • Δ = 0: nghiệm kép x = −b / 2a\n   • Δ < 0: vô nghiệm\n3. Hệ thức Vi-ét: x₁ + x₂ = −b/a ; x₁·x₂ = c/a' },
-      { id: 'l2', title: 'Mệnh đề toán học', grade: '10', chapter: 'Mệnh đề – Tập hợp', status: 'published', classIds: ['c10'], updatedAt: day(-9),
-        content: 'Mệnh đề là một khẳng định đúng hoặc sai.\nMệnh đề phủ định của P kí hiệu là P̄.' },
-      { id: 'l3', title: 'Ứng dụng đạo hàm khảo sát hàm số', grade: '12', chapter: 'Giải tích', status: 'draft', classIds: ['c12'], updatedAt: day(-1),
-        content: 'Các bước: tập xác định → y′ → bảng biến thiên → đồ thị.' },
+      { id: 'l2', title: 'Hằng đẳng thức đáng nhớ', subject: 'math', grade: '8', chapter: 'Đại số', status: 'published', classIds: ['c10'], updatedAt: day(-9),
+        content: '1. $(a+b)^2 = a^2 + 2ab + b^2$\n2. $(a-b)^2 = a^2 - 2ab + b^2$\n3. $a^2 - b^2 = (a-b)(a+b)$' },
+      { id: 'l3', title: 'Làm quen Scratch', subject: 'coding', grade: '5', chapter: 'Lập trình khối lệnh', status: 'draft', classIds: ['c12'], updatedAt: day(-1),
+        content: 'Các bước: tạo nhân vật → kéo khối lệnh → bấm cờ xanh để chạy → sửa lỗi.' },
     ],
     materials: [
-      { id: 'm1', title: 'Công thức Đại số lớp 9', type: 'document', grade: '9', description: 'Bảng tóm tắt công thức.', url: '', fileName: 'cong-thuc-dai-so-9.txt',
+      { id: 'm1', title: 'Công thức Đại số lớp 9', type: 'document', subject: 'math', grade: '9', description: 'Bảng tóm tắt công thức.', url: '', fileName: 'cong-thuc-dai-so-9.txt',
         fileData: 'data:text/plain;charset=utf-8,' + encodeURIComponent('Δ = b² − 4ac\n(a + b)² = a² + 2ab + b²\n(a − b)(a + b) = a² − b²') },
-      { id: 'm2', title: 'GeoGebra – vẽ đồ thị trực tuyến', type: 'link', grade: '12', description: 'Công cụ minh họa hàm số.', url: 'https://www.geogebra.org/graphing', fileName: '', fileData: '' },
+      { id: 'm2', title: 'GeoGebra – vẽ đồ thị trực tuyến', type: 'link', subject: 'math', grade: '9', description: 'Công cụ minh họa hàm số.', url: 'https://www.geogebra.org/graphing', fileName: '', fileData: '' },
     ],
     notifications: [
-      { id: 'n1', title: 'Lịch kiểm tra lớp 12A1', body: 'Lớp 12A1 kiểm tra Đạo hàm vào tuần sau. Các em ôn tập kỹ.', classId: 'c12', createdAt: day(-1), read: false },
-      { id: 'n2', title: 'Chào mừng đến với TOÁN A.TRUNG EDU', body: 'Đây là dữ liệu mẫu. Bạn có thể sửa, xóa hoặc thêm mới.', classId: '', createdAt: day(-7), read: false },
+      { id: 'n1', title: 'Lịch kiểm tra lớp Robot 5A', body: 'Lớp Robot 5A kiểm tra Làm quen lập trình vào tuần sau. Các em ôn tập kỹ.', classId: 'c12', createdAt: day(-1), read: false },
+      { id: 'n2', title: 'Chào mừng đến với QUANG TRUNG EDUCATION', body: 'Đây là dữ liệu mẫu. Bạn có thể sửa, xóa hoặc thêm mới.', classId: '', createdAt: day(-7), read: false },
     ],
   };
 }

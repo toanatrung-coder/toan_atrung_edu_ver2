@@ -4,13 +4,12 @@ import { photoSlots, loadPhotos } from '../ui/photos.js';
 import { reviewForm, bindReview } from './review.js';
 import { newId } from '../data/storageAdapter.js';
 import { removeExam } from '../domain/relations.js';
-import { gradeExam, isEssay } from '../domain/grading.js';
+import { gradeExam } from '../domain/grading.js';
+import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer } from '../ui/examPaper.js';
 import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
 import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
 import { classOptions, classMap, requireClasses } from './shared.js';
 import { scoreSheet, saveScores } from './scoreSheet.js';
-
-const LETTERS = ['A', 'B', 'C', 'D'];
 
 async function editExam(current, done) {
   const classes = await db.list('classes');
@@ -34,22 +33,37 @@ async function editExam(current, done) {
 
 function editQuestion(exam, question, refresh) {
   const values = question
-    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0), ...Object.fromEntries((question.options ?? []).map((o, i) => ['o' + i, o])) }
-    : { type: 'mc', answer: '0' };
+    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0),
+        ...Object.fromEntries((question.options ?? []).map((o, i) => ['o' + i, o])),
+        ...Object.fromEntries((question.statements ?? []).flatMap((st, i) => [['s' + i, st.text], ['a' + i, st.answer ? 'D' : 'S']])) }
+    : { type: 'mc', answer: '0', a0: 'D', a1: 'D', a2: 'D', a3: 'D' };
+  const tfFields = STATEMENT_LETTERS.flatMap((l, i) => [
+    { name: 's' + i, label: `Ý ${l})`, showIf: ['type', 'tf'], full: true, math: true, hint: i < 2 ? 'Ý này bắt buộc' : 'Bỏ trống nếu không dùng' },
+    { name: 'a' + i, label: `Đáp án ý ${l})`, type: 'select', options: [['D', 'Đ - Đúng'], ['S', 'S - Sai']], showIf: ['type', 'tf'] },
+  ]);
   formModal({
     title: question ? 'Sửa câu hỏi' : 'Thêm câu hỏi',
     values,
     fields: [
-      { name: 'type', label: 'Loại câu hỏi', type: 'select', options: [['mc', 'Trắc nghiệm'], ['text', 'Tự luận (gõ câu trả lời / chụp ảnh)']], full: true },
-      { name: 'text', label: 'Nội dung câu hỏi', type: 'textarea', rows: 3, required: true, full: true },
-      ...LETTERS.map((l, i) => ({ name: 'o' + i, label: 'Phương án ' + l, hint: 'Chỉ cho trắc nghiệm' })),
-      { name: 'answer', label: 'Đáp án đúng', type: 'select', options: LETTERS.map((l, i) => [String(i), l]) },
+      { name: 'type', label: 'Loại câu hỏi', type: 'select', options: [['mc', 'Trắc nghiệm (chọn A/B/C/D)'], ['tf', 'Đúng / Sai (mỗi ý chọn Đ hoặc S)'], ['text', 'Tự luận (gõ câu trả lời / chụp ảnh)']], full: true },
+      { name: 'text', label: 'Nội dung câu hỏi', type: 'textarea', rows: 3, required: true, full: true, math: true, hint: 'Viết công thức trong cặp dấu đô-la, ví dụ $x^2-5x+6=0$ hoặc $\\frac{a}{b}$. Bấm nút bên dưới để chèn nhanh.' },
+      ...LETTERS.map((l, i) => ({ name: 'o' + i, label: 'Phương án ' + l, showIf: ['type', 'mc'], hint: i === 0 ? 'Có thể gõ công thức trong cặp dấu đô-la, như câu hỏi' : undefined })),
+      { name: 'answer', label: 'Đáp án đúng', type: 'select', options: LETTERS.map((l, i) => [String(i), l]), showIf: ['type', 'mc'] },
+      ...tfFields,
     ],
     onSubmit: async (d) => {
       const base = { id: question?.id ?? newId(), type: d.type, text: d.text };
-      const options = [d.o0, d.o1, d.o2, d.o3];
-      if (d.type === 'mc' && options.some((o) => !o)) throw new Error('Câu trắc nghiệm cần đủ 4 phương án.');
-      const next = d.type === 'mc' ? { ...base, options, answer: Number(d.answer) } : base;
+      let next = base;
+      if (d.type === 'mc') {
+        const options = [d.o0, d.o1, d.o2, d.o3];
+        if (options.some((o) => !o)) throw new Error('Câu trắc nghiệm cần đủ 4 phương án.');
+        next = { ...base, options, answer: Number(d.answer) };
+      } else if (d.type === 'tf') {
+        const statements = STATEMENT_LETTERS.map((_, i) => ({ text: d['s' + i], answer: d['a' + i] === 'D' })).filter((st) => st.text);
+        if (statements.length < 2) throw new Error('Câu đúng/sai cần ít nhất 2 ý.');
+        if (!d.s0 || !d.s1) throw new Error('Hãy nhập ý a) và b) trước.');
+        next = { ...base, statements };
+      }
       const fresh = await db.get('exams', exam.id);
       const questions = question ? fresh.questions.map((q) => (q.id === question.id ? next : q)) : [...fresh.questions, next];
       await db.update('exams', exam.id, { questions });
@@ -98,7 +112,7 @@ export async function examDetailPage(view, { params, refresh }) {
     <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
     <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút</div></section>
     <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
-      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}\n<span class="muted">${isEssay(q) ? 'Tự luận' : q.options.map((o, j) => `${LETTERS[j]}. ${o}${j === q.answer ? ' ✓' : ''}`).join('   ')}</span></span>
+      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span></span>
         <span class="actions"><button class="btn sm" data-action="editQ" data-id="${q.id}">Sửa</button><button class="btn sm danger" data-action="delQ" data-id="${q.id}">Xóa</button></span></li>`)}</ul>` : empty('Chưa có câu hỏi. Bạn vẫn có thể nhập điểm bài thi giấy bên dưới.')}
       <div class="form-actions"><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
     </section>
@@ -145,13 +159,7 @@ export async function takeExamPage(view, { params, onCleanup }) {
     if (finished) return;
     finished = true;
     clearInterval(timer);
-    const answers = {};
-    for (const q of exam.questions) {
-      const picked = paper.querySelector(`input[name="q-${q.id}"]:checked`);
-      if (picked) answers[q.id] = Number(picked.value);
-      const typed = paper.querySelector(`textarea[name="q-${q.id}"]`);
-      if (typed) answers[q.id] = typed.value;
-    }
+    const answers = collectAnswers(paper, exam.questions);
     const result = gradeExam(exam.questions, answers);
     if (studentId) {
       const old = (await db.list('examResults')).find((r) => r.examId === exam.id && r.studentId === studentId);
@@ -159,16 +167,10 @@ export async function takeExamPage(view, { params, onCleanup }) {
       if (old) await db.update('examResults', old.id, row);
       else await db.create('examResults', row);
     }
-    exam.questions.forEach((q) => {
-      paper.querySelectorAll(`input[name="q-${q.id}"]`).forEach((input) => {
-        input.disabled = true;
-        if (Number(input.value) === q.answer) input.parentElement.classList.add('correct');
-        else if (input.checked) input.parentElement.classList.add('wrong');
-      });
-    });
+    markPaper(paper, exam.questions);
     paper.querySelector('.form-actions').remove();
     paper.querySelector('#timer').textContent = 'Đã nộp';
-    paper.insertAdjacentHTML('afterbegin', String(html`<section class="card"><h2>${result.score === null ? 'Đã nộp, chờ giáo viên chấm' : `Kết quả: ${formatScore(result.score)} điểm`}</h2><p>Đúng ${result.correct}/${result.total} câu. ${studentId ? 'Điểm đã được lưu.' : 'Lượt làm thử, không lưu điểm.'}</p></section>`));
+    paper.insertAdjacentHTML('afterbegin', String(html`<section class="card"><h2>${result.score === null ? 'Đã nộp, chờ giáo viên chấm' : `Kết quả: ${formatScore(result.score)} điểm`}</h2><p>Được ${result.correct}/${result.total} điểm tự chấm. ${studentId ? 'Điểm đã được lưu.' : 'Lượt làm thử, không lưu điểm.'}</p></section>`));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -187,7 +189,7 @@ export async function takeExamPage(view, { params, onCleanup }) {
       view.querySelector('#student').disabled = true;
       paper.innerHTML = String(html`<section class="card"><div class="timer" id="timer"></div>
         ${exam.questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
-          ${isEssay(q) ? html`<textarea name="q-${q.id}" rows="4" aria-label="Câu trả lời"></textarea>` : q.options.map((o, j) => html`<label><input type="radio" name="q-${q.id}" value="${j}"> ${LETTERS[j]}. ${o}</label>`)}</fieldset>`)}
+          ${answerInputs(q, i, { rows: 4 })}</fieldset>`)}
         <div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       deadline = Date.now() + exam.duration * 60000;
       tick();
@@ -212,8 +214,7 @@ export async function examReviewPage(view, { params, refresh, onCleanup }) {
       ${questions.map((q, i) => {
         const a = r.answers?.[q.id];
         return html`<div class="question"><b class="prose">Câu ${i + 1}. ${q.text}</b>
-          ${isEssay(q) ? html`<div class="prose answer">${a || '(không gõ câu trả lời)'}</div>`
-            : html`<div>Chọn: ${a === undefined ? '(bỏ trống)' : `${LETTERS[a]}. ${q.options[a]}`} ${a === q.answer ? html`<span class="badge success">Đúng</span>` : html`<span class="badge danger">Sai · đáp án ${LETTERS[q.answer]}</span>`}</div>`}</div>`;
+          ${reviewAnswer(q, a)}</div>`;
       })}
       ${photoSlots(r.photos)}</section>
     ${reviewForm(r, 10)}`);

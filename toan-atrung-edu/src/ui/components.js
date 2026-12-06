@@ -1,4 +1,5 @@
 import { html } from '../core/html.js';
+import { renderMath, MATH_SNIPPETS } from './math.js';
 
 export const badge = (text, tone = '') => html`<span class="badge ${tone}">${text}</span>`;
 export const empty = (text) => html`<div class="empty">${text}</div>`;
@@ -71,18 +72,52 @@ function control(f, value) {
 }
 
 // Form dạng hộp thoại, sinh từ khai báo trường. onSubmit ném lỗi -> hiện ngay trong form.
+// showIf: ['tên_trường', 'giá_trị', ...] chỉ hiện ô khi trường kia có một trong các giá trị đó.
+// math: true thêm thanh chèn công thức và khung xem trước.
 export function formModal({ title, fields, values = {}, submitLabel = 'Lưu', onSubmit }) {
+  const mathTools = html`<span class="math-tools" data-no-math>${MATH_SNIPPETS.map(([label, code]) => html`<button type="button" class="chip" data-snippet="${code}" title="${code}">${label}</button>`)}</span><span class="math-preview" data-preview hidden></span>`;
   const dialog = openModal(title, html`
-    <form>
+    <form novalidate>
       <div class="form-grid">${fields.map((f) => {
         const tag = f.type === 'checkboxes' ? 'div' : 'label';
-        const inner = html`<span>${f.label}${f.required ? ' *' : ''}</span>${control(f, values[f.name])}${f.hint ? html`<small>${f.hint}</small>` : ''}`;
-        return tag === 'div' ? html`<div class="field ${f.full ? 'full' : ''}">${inner}</div>` : html`<label class="field ${f.full ? 'full' : ''}">${inner}</label>`;
+        const show = f.showIf ? f.showIf.join('|') : '';
+        const inner = html`<span>${f.label}${f.required ? ' *' : ''}</span>${control(f, values[f.name])}${f.math ? mathTools : ''}${f.hint ? html`<small>${f.hint}</small>` : ''}`;
+        return tag === 'div' ? html`<div class="field ${f.full ? 'full' : ''}" data-show="${show}">${inner}</div>` : html`<label class="field ${f.full ? 'full' : ''}" data-show="${show}">${inner}</label>`;
       })}</div>
       <p class="form-error" role="alert"></p>
       <div class="form-actions"><button type="button" class="btn" data-close>Hủy</button><button class="btn primary">${submitLabel}</button></div>
     </form>`);
   const form = dialog.querySelector('form');
+  const wrapper = (f) => form.elements[f.name]?.closest?.('.field') ?? form.querySelector(`[name="${f.name}"]`)?.closest('.field');
+  const visible = (f) => {
+    if (!f.showIf) return true;
+    const [name, ...allowed] = f.showIf;
+    return allowed.includes(String(form.elements[name]?.value ?? ''));
+  };
+  const sync = () => fields.forEach((f) => { const el = wrapper(f); if (el) el.hidden = !visible(f); });
+  sync();
+  form.addEventListener('change', sync);
+  // Chèn công thức nhanh + xem trước.
+  const preview = (field) => {
+    const box = field.querySelector('[data-preview]');
+    const input = field.querySelector('textarea, input');
+    if (!box || !input) return;
+    box.hidden = !input.value.trim();
+    box.textContent = input.value;
+    renderMath(box);
+  };
+  form.addEventListener('input', (e) => { const field = e.target.closest('.field'); if (field) preview(field); });
+  form.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-snippet]');
+    if (!button) return;
+    const field = button.closest('.field');
+    const input = field.querySelector('textarea, input');
+    const at = input.selectionStart ?? input.value.length;
+    input.setRangeText(button.dataset.snippet, at, input.selectionEnd ?? at, 'end');
+    input.focus();
+    preview(field);
+  });
+  form.querySelectorAll('.field').forEach(preview);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = form.querySelector('button.primary');
@@ -90,13 +125,14 @@ export function formModal({ title, fields, values = {}, submitLabel = 'Lưu', on
     const data = {};
     const fd = new FormData(form);
     for (const f of fields) {
+      if (!visible(f)) { data[f.name] = f.type === 'number' ? 0 : ''; continue; }
       if (f.type === 'checkboxes') data[f.name] = fd.getAll(f.name);
       else if (f.type === 'file') data[f.name] = form.elements[f.name].files[0] ?? null;
       else if (f.type === 'number') data[f.name] = Number(fd.get(f.name));
       else data[f.name] = String(fd.get(f.name) ?? '').trim();
     }
     try {
-      const blank = fields.find((f) => f.required && data[f.name] === '');
+      const blank = fields.find((f) => visible(f) && f.required && data[f.name] === '');
       if (blank) throw new Error(`Vui lòng nhập "${blank.label}".`);
       await onSubmit(data);
       dialog.close();

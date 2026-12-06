@@ -85,3 +85,32 @@ sao lưu ở bản demo → đăng nhập bản online → **Khôi phục từ t
 ## Quyền riêng tư
 Chỉ thu thập thông tin cần thiết, xin phụ huynh đồng ý, và tìm hiểu quy định bảo vệ dữ liệu cá nhân
 đang áp dụng cho dữ liệu trẻ em. Nhắc học sinh chỉ chụp bài làm.
+
+## Nâng cấp lên Version 3 (lộ trình học)
+1. Trước tiên, vào Supabase **SQL Editor**, chạy **toàn bộ** `supabase/schema.sql` bản mới. Dữ liệu cũ được giữ.
+2. Sau đó mới tải mã mới lên GitHub (không có `config.js` trong gói nâng cấp).
+3. **Bài giảng → Tạo buổi học → Thêm phần học** (link video, link PDF) → **+ Câu hỏi**.
+4. Buổi học phải **Đã xuất bản** và **giao cho lớp** thì học sinh mới thấy.
+5. Xem kết quả ở **Bài giảng → Xem tiến độ**.
+
+Học sinh được làm lại bài tập nhiều lần và biết câu nào đúng/sai, nên sao chỉ mang tính khuyến khích,
+không dùng làm điểm chính thức (điểm tổng kết vẫn tính từ bài tập và kiểm tra).
+
+## Nâng cấp lên Version 4 (nhiều giáo viên)
+1. Tải bản sao lưu (**Cài đặt & dữ liệu**).
+2. Chạy **toàn bộ** `supabase/schema.sql` bản mới trong SQL Editor. Giáo viên có tài khoản tạo sớm nhất thành **quản trị**.
+3. Kiểm tra: `select u.email, t.role from teachers t join auth.users u on u.id = t.user_id;`
+   Sai người thì dùng `supabase/add-teacher.sql`.
+4. Tải mã mới lên GitHub (gói không chứa `config.js`).
+5. Đăng nhập quản trị → **Giáo viên** → phân công lớp. Giáo viên cũ chưa được phân công sẽ không thấy lớp nào.
+
+**Không chạy lại `schema.sql` bản cũ**: bản cũ trả lại toàn quyền cho mọi giáo viên.
+
+| Việc | Quản trị | Giáo viên |
+|---|---|---|
+| Tạo / xóa lớp, phân công, khôi phục dữ liệu | Có | Không |
+| Học sinh, PIN, bài tập, kiểm tra, điểm | Mọi lớp | Lớp được giao |
+| Bài giảng, học liệu | Sửa tất cả | Xem tất cả, sửa của mình; giao bài giảng cho lớp mình |
+| Thông báo chung | Đăng, sửa | Chỉ đọc |
+
+Mã học sinh là duy nhất toàn hệ thống. Học sinh xem học liệu theo khối, không phân biệt giáo viên đăng.

@@ -6,19 +6,22 @@ import { closeModals, empty } from './ui/components.js';
 import { routes as teacherRoutes } from './routes.js';
 import { studentRoutes } from './student/pages.js';
 import { currentRole, showLogin } from './auth.js';
+import { me, canEditNotification } from './data/session.js';
+import { startMath } from './ui/math.js';
 
 const view = document.getElementById('view');
 const nav = document.getElementById('nav');
 const logout = document.getElementById('logout');
 let role = isCloud ? null : 'teacher';
-let routes = teacherRoutes;
+const localRoutes = teacherRoutes.filter((r) => !r.cloudOnly);
+let routes = localRoutes;
 let cleanups = [];
 let renderId = 0;
 
 const runCleanups = () => { cleanups.forEach((fn) => fn()); cleanups = []; };
 
 async function drawNav(activePath) {
-  const unread = role === 'teacher' ? (await db.list('notifications')).filter((n) => !n.read).length : 0;
+  const unread = role === 'teacher' ? (await db.list('notifications')).filter((n) => !n.read && canEditNotification(n)).length : 0;
   const section = activePath.split('/')[0];
   nav.innerHTML = String(html`${routes.filter((r) => r.nav).map((r) => html`
     <a href="#/${r.path}" ${r.path === section ? html`aria-current="page"` : ''}><span class="nav-icon">${r.nav}</span>${r.title}${r.path === 'notifications' && unread ? html`<span class="nav-count">${unread}</span>` : ''}</a>`)}`);
@@ -48,10 +51,12 @@ async function render({ keepScroll = false } = {}) {
   view.replaceChildren(container);
   const title = found?.route.title ?? 'Không tìm thấy';
   document.getElementById('pageTitle').textContent = title;
-  document.title = `${title} · TOÁN A.TRUNG EDU`;
+  document.title = `${title} · QUANG TRUNG EDUCATION`;
   await drawNav(found?.route.path ?? '?').catch(console.error);
   window.scrollTo(0, keepScroll ? scroll : 0);
 }
+
+startMath();
 
 async function start() {
   if (isCloud) {
@@ -70,7 +75,7 @@ async function start() {
       showLogin(view, async () => { history.replaceState(null, '', '#/'); await start(); });
       return;
     }
-    routes = role === 'teacher' ? teacherRoutes : studentRoutes;
+    routes = role === 'student' ? studentRoutes : teacherRoutes.filter((r) => me.admin || !r.adminOnly);
   }
   await render();
 }

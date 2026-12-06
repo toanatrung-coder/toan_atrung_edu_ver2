@@ -21,7 +21,7 @@ async function editStudent(current, refresh) {
   requireClasses(classes);
   formModal({
     title: current ? 'Sửa học sinh' : 'Thêm học sinh',
-    values: current ?? { code: nextCode(students), classId: classes[0].id, gender: 'Nam', status: 'active' },
+    values: current ?? { code: isCloud ? await client.rpc('next_student_code') : nextCode(students), classId: classes[0].id, gender: 'Nam', status: 'active' },
     fields: [
       { name: 'code', label: 'Mã học sinh', required: true },
       { name: 'name', label: 'Họ và tên', required: true },

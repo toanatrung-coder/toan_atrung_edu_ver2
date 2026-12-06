@@ -1,7 +1,7 @@
--- Thay email bên dưới bằng email tài khoản giáo viên đã tạo ở Authentication > Users, rồi Run.
-insert into public.teachers (user_id)
-select id from auth.users where email = '2uangtrung6868@gmail.com'
-on conflict do nothing;
+-- Chỉ dùng để tạo QUẢN TRỊ đầu tiên (hoặc khôi phục quyền). Giáo viên khác: thêm ngay trên web.
+-- Thay email bên dưới bằng tài khoản đã tạo ở Authentication > Users, rồi Run.
+insert into public.teachers (user_id, role)
+select id, 'admin' from auth.users where email = 'EMAIL-CUA-BAN@example.com'
+on conflict (user_id) do update set role = 'admin';
 
--- Phải trả về 1 dòng. Nếu 0 dòng: email chưa đúng.
-select u.email from public.teachers t join auth.users u on u.id = t.user_id;
+select u.email, t.role from public.teachers t join auth.users u on u.id = t.user_id order by t.role;
