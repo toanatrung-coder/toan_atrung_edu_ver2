@@ -3,7 +3,7 @@ import { COLLECTIONS, SCHEMA_VERSION, validateDb } from './storageAdapter.js';
 
 const PAGE = 1000;
 // Thứ tự khôi phục: bảng cha trước bảng con.
-const IMPORT_ORDER = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress'];
+const IMPORT_ORDER = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress', 'attendance', 'class_fees', 'payments'];
 const byId = (id) => 'id=eq.' + encodeURIComponent(id);
 const returning = { Prefer: 'return=representation' };
 

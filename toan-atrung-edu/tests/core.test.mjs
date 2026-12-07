@@ -107,3 +107,17 @@ test('câu đúng/sai: 4 ý theo thang 0 / 0,1 / 0,25 / 0,5 / 1', () => {
   assert.equal(mixed.score, 10);
   assert.equal(gradeExam([tf, { id: 'e', type: 'text' }], { t: [true, false, true, false] }).score, null);
 });
+
+test('học phí: chỉ tính buổi có mặt và đi trễ, theo giá của lớp', async () => {
+  const { computeMonth } = await import('../src/domain/tuition.js');
+  const students = [{ id: 's1' }, { id: 's2' }];
+  const att = (studentId, date, status, classId = 'A') => ({ studentId, date, status, classId });
+  const attendance = [att('s1', '2026-12-01', 'present'), att('s1', '2026-12-03', 'late'), att('s1', '2026-12-05', 'excused'), att('s1', '2026-12-07', 'absent'),
+    att('s1', '2026-11-30', 'present'), att('s2', '2026-12-02', 'present', 'B')];
+  const fees = [{ id: 'A', fee: 150000 }, { id: 'B', fee: 200000 }];
+  const payments = [{ studentId: 's1', month: '2026-12', amount: 100000 }, { studentId: 's1', month: '2026-11', amount: 999 }];
+  const [r1, r2] = computeMonth({ students, attendance, fees, payments, month: '2026-12' });
+  assert.deepEqual([r1.sessions, r1.due, r1.paid, r1.owed, r1.excused, r1.absent], [2, 300000, 100000, 200000, 1, 1]);
+  assert.deepEqual([r2.sessions, r2.due, r2.owed], [1, 200000, 200000]);
+  assert.equal(computeMonth({ students, attendance, fees: [], payments: [], month: '2026-12' })[0].due, 0);
+});

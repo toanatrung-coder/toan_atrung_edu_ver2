@@ -114,6 +114,35 @@ do $$ declare t text; begin
     end if;
   end loop;
 end $$;
+-- v5.1: điểm danh (giáo viên lớp đó + quản trị) và học phí (CHỈ quản trị).
+create table if not exists public.attendance (
+  id text primary key default gen_random_uuid()::text,
+  "classId" text not null references public.classes(id) on delete cascade,
+  "studentId" text not null references public.students(id) on delete cascade,
+  date text not null check (date ~ '^\d{4}-\d{2}-\d{2}$'),
+  status text not null check (status in ('present', 'late', 'excused', 'absent')),
+  note text not null default '' check (length(note) <= 300),
+  created_at timestamptz not null default now(),
+  unique ("studentId", date)
+);
+create table if not exists public.class_fees (
+  id text primary key references public.classes(id) on delete cascade,
+  fee numeric not null default 0 check (fee >= 0),
+  created_at timestamptz not null default now()
+);
+create table if not exists public.payments (
+  id text primary key default gen_random_uuid()::text,
+  "studentId" text not null references public.students(id) on delete cascade,
+  month text not null check (month ~ '^\d{4}-\d{2}$'),
+  amount numeric not null check (amount > 0),
+  "paidAt" text not null check ("paidAt" ~ '^\d{4}-\d{2}-\d{2}$'),
+  method text not null default 'cash' check (method in ('cash', 'transfer')),
+  note text not null default '' check (length(note) <= 300),
+  created_at timestamptz not null default now()
+);
+create index if not exists attendance_class_date on public.attendance ("classId", date);
+create index if not exists payments_student_month on public.payments ("studentId", month);
+
 -- Chưa có quản trị: chọn giáo viên có tài khoản được tạo SỚM NHẤT.
 update public.teachers set role = 'admin'
  where not exists (select 1 from public.teachers where role = 'admin')
@@ -156,7 +185,7 @@ $$;
 do $$
 declare t text; p record;
 begin
-  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress'] loop
+  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress','attendance','class_fees','payments'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
@@ -175,6 +204,12 @@ create policy edit on public.classes for update to authenticated using (public.m
 create policy del on public.classes for delete to authenticated using (public.is_admin());
 
 create policy mine on public.students for all to authenticated using (public.my_class("classId")) with check (public.my_class("classId"));
+-- Điểm danh: học sinh phải thuộc đúng lớp đang điểm danh.
+create policy mine on public.attendance for all to authenticated using (public.my_class("classId"))
+  with check (public.my_class("classId") and exists (select 1 from public.students s where s.id = "studentId" and s."classId" = attendance."classId"));
+-- Học phí: chỉ quản trị (giáo viên không đọc được cả giá lẫn khoản thu).
+create policy admin_only on public.class_fees for all to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy admin_only on public.payments for all to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy mine on public.assignments for all to authenticated using (public.my_class("classId")) with check (public.my_class("classId"));
 create policy mine on public.exams for all to authenticated using (public.my_class("classId")) with check (public.my_class("classId"));
 create policy mine on public.submissions for all to authenticated

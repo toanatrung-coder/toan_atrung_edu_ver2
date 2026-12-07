@@ -54,3 +54,5 @@ export function parseDate(value) {
   const date = new Date(+y, mo - 1, +d);
   return date.getMonth() === mo - 1 && date.getDate() === +d ? toISODate(date) : null;
 }
+
+export const formatMoney = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} đ`;

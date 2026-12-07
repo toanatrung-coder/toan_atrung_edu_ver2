@@ -2,13 +2,13 @@
 // Khi có Backend, viết apiAdapter.js với cùng 7 hàm (async) và đổi 1 dòng trong db.js.
 export const DB_KEY = 'atrung-edu:db';
 export const SCHEMA_VERSION = 1;
-export const COLLECTIONS = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress'];
+export const COLLECTIONS = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress', 'attendance', 'class_fees', 'payments'];
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function validateDb(data) {
   if (!data || data.version !== SCHEMA_VERSION) throw new Error('Tệp dữ liệu không đúng định dạng hoặc phiên bản.');
-  data.lessonProgress ??= []; // dữ liệu / bản sao lưu cũ chưa có bảng này
+  for (const name of ['lessonProgress', 'attendance', 'class_fees', 'payments']) data[name] ??= []; // dữ liệu / bản sao lưu cũ chưa có bảng này
   for (const name of COLLECTIONS) {
     const rows = data[name];
     if (!Array.isArray(rows) || rows.some((r) => !r || typeof r.id !== 'string')) {
@@ -45,7 +45,7 @@ export function createLocalAdapter(storage, seed) {
     async get(name, id) { return read()[name].find((r) => r.id === id) ?? null; },
     async create(name, data) {
       const db = read();
-      const row = { ...data, id: newId() };
+      const row = { ...data, id: data.id ?? newId() };
       db[name].push(row);
       write(db);
       return row;

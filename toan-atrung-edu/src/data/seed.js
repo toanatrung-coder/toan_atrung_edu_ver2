@@ -77,5 +77,8 @@ export function seed() {
       { id: 'n1', title: 'Lịch kiểm tra lớp Robot 5A', body: 'Lớp Robot 5A kiểm tra Làm quen lập trình vào tuần sau. Các em ôn tập kỹ.', classId: 'c12', createdAt: day(-1), read: false },
       { id: 'n2', title: 'Chào mừng đến với QUANG TRUNG EDUCATION', body: 'Đây là dữ liệu mẫu. Bạn có thể sửa, xóa hoặc thêm mới.', classId: '', createdAt: day(-7), read: false },
     ],
+    attendance: [],
+    class_fees: [{ id: 'c9', fee: 150000 }, { id: 'c10', fee: 150000 }, { id: 'c12', fee: 200000 }],
+    payments: [],
   };
 }

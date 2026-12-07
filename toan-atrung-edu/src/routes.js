@@ -9,6 +9,8 @@ import { examsPage, examDetailPage, takeExamPage, examReviewPage } from './featu
 import { resultsPage } from './features/results.js';
 import { notificationsPage } from './features/notifications.js';
 import { settingsPage } from './features/settings.js';
+import { attendancePage } from './features/attendance.js';
+import { tuitionPage } from './features/tuition.js';
 
 // Thêm trang mới: viết file trong features/ rồi khai báo ở đây. `nav` = hiện trên sidebar.
 export const routes = [
@@ -23,6 +25,8 @@ export const routes = [
   { path: 'lessons/:id/preview/:sectionId', title: 'Xem thử', page: lessonPreviewPage },
   { path: 'progress', title: 'Tiến độ học', page: progressPage },
   { path: 'materials', title: 'Kho học liệu', page: materialsPage, nav: '🗂️' },
+  { path: 'attendance', title: 'Điểm danh', page: attendancePage, nav: '✅' },
+  { path: 'tuition', title: 'Học phí', page: tuitionPage, nav: '💰', adminOnly: true },
   { path: 'assignments', title: 'Bài tập', page: assignmentsPage, nav: '✏️' },
   { path: 'assignments/:id', title: 'Chấm bài tập', page: assignmentDetailPage },
   { path: 'assignments/:id/review/:studentId', title: 'Bài nộp', page: assignmentReviewPage },

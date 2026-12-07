@@ -11,3 +11,9 @@
 1. Supabase → SQL Editor → dán toàn bộ `supabase/schema.sql` → Run (an toàn khi chạy lại, không mất dữ liệu).
 2. Giải nén, tải NỘI DUNG thư mục lên repo (vào đúng thư mục chứa `index.html` hiện tại), không ghi đè `config.js`.
 3. Mở web, bấm Ctrl+F5.
+
+## Bổ sung v5.1 — Điểm danh và học phí
+- **Điểm danh** (admin và giáo viên của lớp): 4 trạng thái Có mặt / Đi trễ / Vắng có phép / Vắng không phép, kèm ghi chú; có bảng tổng hợp theo tháng.
+- **Học phí** (CHỈ admin): giá mỗi buổi theo lớp; học phí tháng = số buổi có mặt + đi trễ × giá. Ghi nhận thu tiền (một phần hoặc đủ), xóa khoản thu, xuất CSV theo tháng.
+- Giáo viên không đọc được giá lẫn khoản thu (chặn ở máy chủ, không chỉ ẩn nút). Học sinh chưa xem được điểm danh/học phí.
+- Cách nâng cấp: chạy lại toàn bộ `supabase/schema.sql` (thêm 3 bảng, không mất dữ liệu), rồi tải nội dung thư mục lên.
