@@ -1,5 +1,5 @@
 import { html } from '../core/html.js';
-import { client } from '../data/db.js';
+import { client, isCloud } from '../data/db.js';
 
 // Thu nhỏ ảnh trước khi tải lên để tiết kiệm dung lượng và 4G của học sinh.
 export async function compressImage(file, maxSide = 1600) {
@@ -31,8 +31,25 @@ export async function uploadPhotos(studentId, files) {
   return paths;
 }
 
+// Ảnh đề bài: giáo viên tải lên (tối đa 5). Chạy thật: kho riêng tư, đường dẫn task/<mã>.jpg. Demo: lưu thẳng dạng data URL.
+export const MAX_TASK_IMAGES = 5;
+const toDataURL = (blob) => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
+export async function uploadTaskImages(files) {
+  const paths = [];
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) throw new Error(`"${file.name}" không phải ảnh.`);
+    if (!isCloud) { paths.push(await toDataURL(await compressImage(file, 1100))); continue; }
+    const path = `task/${crypto.randomUUID()}.jpg`;
+    await client.upload(path, await compressImage(file, 1800));
+    paths.push(path);
+  }
+  return paths;
+}
+
 export const photoSlots = (paths = []) => (paths.length
-  ? html`<div class="photos">${paths.map((p, i) => html`<a data-photo="${p}" target="_blank" rel="noopener">Ảnh ${i + 1}: đang tải…</a>`)}</div>` : '');
+  ? html`<div class="photos">${paths.map((p, i) => (String(p).startsWith('data:image/')
+    ? html`<a href="${p}" target="_blank" rel="noopener"><img src="${p}" alt="Ảnh ${i + 1}"></a>`
+    : html`<a data-photo="${p}" target="_blank" rel="noopener">Ảnh ${i + 1}: đang tải…</a>`))}</div>` : '');
 
 // Ảnh nằm trong kho riêng tư nên phải tải kèm quyền đăng nhập rồi mới hiển thị.
 export function loadPhotos(root, onCleanup) {
@@ -44,7 +61,7 @@ export function loadPhotos(root, onCleanup) {
       urls.push(url);
       const img = new Image();
       img.src = url;
-      img.alt = 'Ảnh bài làm';
+      img.alt = 'Ảnh đính kèm';
       link.href = url;
       link.replaceChildren(img);
     } catch {

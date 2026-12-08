@@ -143,6 +143,19 @@ create table if not exists public.payments (
 create index if not exists attendance_class_date on public.attendance ("classId", date);
 create index if not exists payments_student_month on public.payments ("studentId", month);
 
+-- v5.2: ảnh đề bài của bài tập (giáo viên / quản trị tải lên kho riêng tư, đường dẫn dạng task/<mã>.jpg).
+create or replace function public.valid_task_images(p_images jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select jsonb_typeof(p_images) = 'array' and jsonb_array_length(p_images) <= 5
+    and not exists (select 1 from jsonb_array_elements(p_images) v where jsonb_typeof(v.value) <> 'string' or (v.value #>> '{}') !~ '^task/[A-Za-z0-9-]+\.jpg$')
+$$;
+alter table public.assignments add column if not exists images jsonb not null default '[]';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'assignments_images_check') then
+    alter table public.assignments add constraint assignments_images_check check (public.valid_task_images(images));
+  end if;
+end $$;
+
 -- Chưa có quản trị: chọn giáo viên có tài khoản được tạo SỚM NHẤT.
 update public.teachers set role = 'admin'
  where not exists (select 1 from public.teachers where role = 'admin')
@@ -549,7 +562,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
@@ -562,10 +575,13 @@ on conflict (id) do nothing;
 
 drop policy if exists work_upload on storage.objects;
 create policy work_upload on storage.objects for insert to authenticated
-  with check (bucket_id = 'work' and (storage.foldername(name))[1] = public.current_student_id());
+  with check (bucket_id = 'work' and ((storage.foldername(name))[1] = public.current_student_id()
+    or ((storage.foldername(name))[1] = 'task' and public.is_teacher())));
 drop policy if exists work_read on storage.objects;
 create policy work_read on storage.objects for select to authenticated
-  using (bucket_id = 'work' and ((public.is_teacher() and public.my_student((storage.foldername(name))[1])) or (storage.foldername(name))[1] = public.current_student_id()));
+  using (bucket_id = 'work' and ((public.is_teacher() and public.my_student((storage.foldername(name))[1])) or (storage.foldername(name))[1] = public.current_student_id()
+    -- ảnh đề bài: giáo viên và học sinh đã đăng nhập đều xem được (tên tệp là mã ngẫu nhiên, học sinh chỉ nhận được đường dẫn của lớp mình)
+    or ((storage.foldername(name))[1] = 'task' and (public.is_teacher() or public.current_student_id() is not null))));
 drop policy if exists work_delete on storage.objects;
 create policy work_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'work' and public.is_admin());
+  using (bucket_id = 'work' and (public.is_admin() or ((storage.foldername(name))[1] = 'task' and public.is_teacher())));

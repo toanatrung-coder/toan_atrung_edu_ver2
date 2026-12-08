@@ -86,7 +86,7 @@ dialog::backdrop { background: rgba(10,18,40,.5); }
 summary { cursor: pointer; }
 details .prose { margin-top: 12px; }
 .photos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-.photos img { max-width: min(320px, 100%); max-height: 420px; border: 1px solid var(--border); border-radius: 8px; display: block; }
+.photos img { max-width: min(560px, 100%); max-height: 640px; border: 1px solid var(--border); border-radius: 8px; display: block; }
 .question textarea { clear: both; display: block; }
 .card > .field { margin-top: 10px; }
 .answer { background: #f6f8fd; border-radius: 8px; padding: 8px 12px; margin-top: 6px; }

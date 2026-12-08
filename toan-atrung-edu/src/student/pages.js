@@ -60,7 +60,7 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
   const graded = sub?.score != null;
   view.innerHTML = String(html`
     <div class="toolbar"><a class="btn" href="#/assignments">← Bài tập</a></div>
-    <section class="card"><h2>${a.title} ${assignmentState(a, sub)}</h2><div class="muted">Hạn nộp ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div></section>
+    <section class="card"><h2>${a.title} ${assignmentState(a, sub)}</h2><div class="muted">Hạn nộp ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div>${photoSlots(a.images)}</section>
     ${sub?.note ? html`<section class="card"><h2>Nhận xét của thầy</h2><div class="prose">${sub.note}</div></section>` : ''}
     ${sub?.submittedAt ? html`<section class="card"><h2>Bài đã nộp</h2><div class="prose">${sub.answerText}</div>${photoSlots(sub.photos)}</section>` : ''}
     ${graded ? '' : html`<section class="card"><h2>${sub?.submittedAt ? 'Nộp lại (thay bài cũ)' : 'Nộp bài'}</h2>

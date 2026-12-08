@@ -1,6 +1,6 @@
 import { html } from '../core/html.js';
 import { db } from '../data/db.js';
-import { photoSlots, loadPhotos } from '../ui/photos.js';
+import { photoSlots, loadPhotos, uploadTaskImages, MAX_TASK_IMAGES } from '../ui/photos.js';
 import { removeAssignment } from '../domain/relations.js';
 import { matches, formatDate, toISODate } from '../domain/format.js';
 import { badge, empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
@@ -13,17 +13,23 @@ async function editAssignment(current, refresh) {
   requireClasses(classes);
   formModal({
     title: current ? 'Sửa bài tập' : 'Giao bài tập',
-    values: current ?? { classId: classes[0].id, dueDate: toISODate(), maxScore: 10 },
+    values: current ? { ...current, keep: (current.images ?? []).map((_, i) => String(i)) } : { classId: classes[0].id, dueDate: toISODate(), maxScore: 10 },
     fields: [
       { name: 'title', label: 'Tên bài tập', required: true, full: true },
       // Không cho đổi lớp khi đã tạo, tránh điểm bị gắn nhầm lớp.
       ...(current ? [] : [{ name: 'classId', label: 'Lớp', type: 'select', options: classOptions(classes) }]),
       { name: 'dueDate', label: 'Hạn nộp', type: 'date', required: true },
       { name: 'maxScore', label: 'Điểm tối đa', type: 'number', min: 1, max: 100, step: 'any', required: true },
-      { name: 'description', label: 'Yêu cầu', type: 'textarea', full: true },
+      { name: 'description', label: 'Yêu cầu', type: 'textarea', full: true, math: true },
+      ...((current?.images ?? []).length ? [{ name: 'keep', label: 'Ảnh đề bài hiện có (bỏ chọn để xóa)', type: 'checkboxes', options: current.images.map((_, i) => [String(i), `Ảnh ${i + 1}`]), full: true }] : []),
+      { name: 'newImages', label: `Thêm ảnh đề bài (tối đa ${MAX_TASK_IMAGES} ảnh, chụp hoặc chọn từ máy)`, type: 'file', accept: 'image/*', multiple: true, full: true },
     ],
-    onSubmit: async (data) => {
+    onSubmit: async (form) => {
+      const { newImages, keep = [], ...data } = form;
       if (!(data.maxScore > 0)) throw new Error('Điểm tối đa phải lớn hơn 0.');
+      const kept = (current?.images ?? []).filter((_, i) => keep.includes(String(i)));
+      if (kept.length + newImages.length > MAX_TASK_IMAGES) throw new Error(`Đề bài chỉ có tối đa ${MAX_TASK_IMAGES} ảnh (hiện giữ ${kept.length}, thêm ${newImages.length}).`);
+      data.images = [...kept, ...(await uploadTaskImages(newImages))];
       if (current) {
         const scores = (await db.list('submissions')).filter((s) => s.assignmentId === current.id);
         if (scores.some((s) => s.score != null && s.score > data.maxScore)) throw new Error('Đã có điểm cao hơn mức tối đa mới.');
@@ -72,14 +78,15 @@ export async function assignmentsPage(view, { refresh }) {
   });
 }
 
-export async function assignmentDetailPage(view, { params, refresh }) {
+export async function assignmentDetailPage(view, { params, refresh, onCleanup }) {
   const a = await db.get('assignments', params.id);
   if (!a) { view.innerHTML = String(empty('Không tìm thấy bài tập.')); return; }
   const [classes, students, submissions] = await Promise.all(['classes', 'students', 'submissions'].map((n) => db.list(n)));
   view.innerHTML = String(html`
     <div class="toolbar"><a class="btn" href="#/assignments">← Bài tập</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa bài tập</button></div>
-    <section class="card"><h2>${a.title}</h2><div class="muted">Lớp ${classMap(classes).get(a.classId)} · Hạn ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div></section>
+    <section class="card"><h2>${a.title}</h2><div class="muted">Lớp ${classMap(classes).get(a.classId)} · Hạn ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div>${photoSlots(a.images)}</section>
     <section class="card"><h2>Chấm điểm</h2>${scoreSheet(students.filter((s) => s.classId === a.classId), submissions.filter((s) => s.assignmentId === a.id), a.maxScore, (sid) => `#/assignments/${a.id}/review/${sid}`)}</section>`);
+  loadPhotos(view, onCleanup);
   bindActions(view, {
     edit: () => editAssignment(a, refresh),
     saveScores: async () => {

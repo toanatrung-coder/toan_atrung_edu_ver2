@@ -65,7 +65,7 @@ function control(f, value) {
     case 'checkboxes':
       return html`<span class="checks">${f.options.map(([v, label]) => html`<label><input type="checkbox" name="${f.name}" value="${v}" ${(value ?? []).includes(v) ? 'checked' : ''}> ${label}</label>`)}</span>`;
     case 'file':
-      return html`<input type="file" name="${f.name}" accept="${f.accept ?? ''}">`;
+      return html`<input type="file" name="${f.name}" accept="${f.accept ?? ''}" ${f.multiple ? 'multiple' : ''}>`;
     default:
       return html`<input type="${f.type ?? 'text'}" name="${f.name}" value="${value ?? ''}" ${required} min="${f.min ?? ''}" max="${f.max ?? ''}" step="${f.step ?? ''}">`;
   }
@@ -127,7 +127,7 @@ export function formModal({ title, fields, values = {}, submitLabel = 'Lưu', on
     for (const f of fields) {
       if (!visible(f)) { data[f.name] = f.type === 'number' ? 0 : ''; continue; }
       if (f.type === 'checkboxes') data[f.name] = fd.getAll(f.name);
-      else if (f.type === 'file') data[f.name] = form.elements[f.name].files[0] ?? null;
+      else if (f.type === 'file') data[f.name] = f.multiple ? [...form.elements[f.name].files] : form.elements[f.name].files[0] ?? null;
       else if (f.type === 'number') data[f.name] = Number(fd.get(f.name));
       else data[f.name] = String(fd.get(f.name) ?? '').trim();
     }

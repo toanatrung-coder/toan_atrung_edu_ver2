@@ -17,3 +17,9 @@
 - **Học phí** (CHỈ admin): giá mỗi buổi theo lớp; học phí tháng = số buổi có mặt + đi trễ × giá. Ghi nhận thu tiền (một phần hoặc đủ), xóa khoản thu, xuất CSV theo tháng.
 - Giáo viên không đọc được giá lẫn khoản thu (chặn ở máy chủ, không chỉ ẩn nút). Học sinh chưa xem được điểm danh/học phí.
 - Cách nâng cấp: chạy lại toàn bộ `supabase/schema.sql` (thêm 3 bảng, không mất dữ liệu), rồi tải nội dung thư mục lên.
+
+## Bổ sung v5.2 — Ảnh đề bài cho bài tập
+- Khi giao hoặc sửa bài tập, admin và giáo viên chọn tối đa 5 ảnh (chụp hoặc chọn từ máy). Ảnh được thu nhỏ trước khi tải lên.
+- Học sinh mở bài tập sẽ thấy ảnh đề ngay trong trang. Ảnh nằm trong kho riêng tư, chỉ người đã đăng nhập xem được.
+- Sửa bài tập: bỏ chọn ảnh cũ để xóa, thêm ảnh mới; tổng không quá 5 ảnh.
+- Cách nâng cấp: chạy lại toàn bộ `supabase/schema.sql` rồi tải nội dung thư mục lên.
