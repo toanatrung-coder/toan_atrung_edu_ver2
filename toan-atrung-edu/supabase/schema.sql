@@ -431,7 +431,7 @@ begin
   me := public.require_student();
   select * into cls from public.classes where id = me."classId";
   return json_build_object(
-    'student', json_build_object('id', me.id, 'code', me.code, 'name', me.name),
+    'student', json_build_object('id', me.id, 'code', me.code, 'name', me.name, 'email', me.email),
     'class', json_build_object('id', cls.id, 'name', cls.name, 'schedule', cls.schedule, 'room', cls.room, 'subject', cls.subject, 'grade', cls.grade),
     'lessons', (select coalesce(json_agg(to_jsonb(l) || jsonb_build_object('sections', public.public_sections(l.sections)) order by l.position, l.created_at, l.id), '[]') from public.lessons l where l.status = 'published' and l."classIds" ? cls.id),
     'progress', (select coalesce(json_agg(p), '[]') from public."lessonProgress" p where p."studentId" = me.id),
@@ -449,7 +449,7 @@ create or replace function public.check_photos(p_photos jsonb, p_student text) r
 language plpgsql immutable set search_path = '' as $$
 declare v text;
 begin
-  if jsonb_typeof(p_photos) <> 'array' or jsonb_array_length(p_photos) > 6 then raise exception 'Tối đa 6 ảnh.'; end if;
+  if jsonb_typeof(p_photos) <> 'array' or jsonb_array_length(p_photos) > 15 then raise exception 'Tối đa 15 ảnh.'; end if;
   for v in select jsonb_array_elements_text(p_photos) loop
     if left(v, length(p_student) + 1) <> p_student || '/' or substr(v, length(p_student) + 2) !~ '^[A-Za-z0-9-]+\.jpg$' then
       raise exception 'Ảnh không hợp lệ.';
@@ -562,11 +562,113 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
 end $$;
+
+------------------------------------------------------------------ v5.4: Nhắc hạn nộp bài (Web Push + Email)
+alter table public.students add column if not exists email text not null default '';
+alter table public.students drop constraint if exists students_email_ok;
+alter table public.students add constraint students_email_ok check (email = '' or email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+create table if not exists public.push_subscriptions (
+  endpoint text primary key,
+  user_id uuid not null, student_id text references public.students(id) on delete cascade,
+  p256dh text not null, auth text not null,
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;   -- không có policy: client không đọc/ghi trực tiếp
+create index if not exists push_subscriptions_user on public.push_subscriptions(user_id);
+create index if not exists push_subscriptions_student on public.push_subscriptions(student_id);
+
+create table if not exists public.reminder_log (
+  kind text not null, "assignmentId" text not null references public.assignments(id) on delete cascade,
+  recipient text not null, sent_at timestamptz not null default now(),
+  primary key (kind, "assignmentId", recipient)
+);
+alter table public.reminder_log enable row level security;
+
+create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not (public.is_teacher() or public.current_student_id() is not null) then raise exception 'Chưa đăng nhập'; end if;
+  if coalesce(p_endpoint, '') !~ '^https://' or length(p_endpoint) > 1000 or coalesce(p_p256dh, '') = '' or coalesce(p_auth, '') = '' then
+    raise exception 'Đăng ký nhận thông báo không hợp lệ';
+  end if;
+  insert into public.push_subscriptions (endpoint, user_id, student_id, p256dh, auth)
+  values (p_endpoint, auth.uid(), public.current_student_id(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set user_id = excluded.user_id, student_id = excluded.student_id, p256dh = excluded.p256dh, auth = excluded.auth;
+  return true;
+end $$;
+
+create or replace function public.remove_push_subscription(p_endpoint text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.push_subscriptions where endpoint = p_endpoint and user_id = auth.uid();
+  return true;
+end $$;
+
+-- Học sinh tự khai email nhận nhắc (tùy chọn). Giáo viên sửa email trong form học sinh như các trường khác.
+create or replace function public.set_my_email(p_email text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare sid text := public.current_student_id();
+begin
+  if sid is null then raise exception 'Chỉ học sinh'; end if;
+  update public.students set email = lower(btrim(coalesce(p_email, ''))) where id = sid;
+  return true;
+end $$;
+
+-- Danh sách nhắc cần gửi. CHỈ service_role (Edge Function) được gọi.
+-- Hạn nộp = hết ngày dueDate (23:59 giờ Việt Nam). Mốc: day_before [-30h,-6h), hours_before [-6h,0), teacher_due [0,+12h).
+create or replace function public.pending_reminders(p_now timestamptz default now())
+returns table (kind text, assignment_id text, title text, class_name text, due_date text,
+               recipient text, recipient_type text, email text, subs jsonb, extra text)
+language sql stable security definer set search_path = '' as $$
+  with a as (
+    select x.id, x.title, x."classId", x."dueDate", c.name as class_name,
+           ((x."dueDate" || ' 23:59')::timestamp at time zone 'Asia/Ho_Chi_Minh') as due_at
+    from public.assignments x join public.classes c on c.id = x."classId"
+    where x."dueDate" ~ '^\d{4}-\d{2}-\d{2}$'
+  ), k as (
+    select a.*, case
+        when p_now >= due_at - interval '30 hours' and p_now < due_at - interval '6 hours' then 'day_before'
+        when p_now >= due_at - interval '6 hours' and p_now < due_at then 'hours_before'
+        when p_now >= due_at and p_now < due_at + interval '12 hours' then 'teacher_due' end as kind
+    from a
+  ), pending as (   -- học sinh chưa nộp
+    select k.kind, k.id as aid, k.title, k.class_name, k."dueDate" as due, s.id as sid, s.email
+    from k join public.students s on s."classId" = k."classId" and s.status = 'active'
+    where k.kind is not null
+      and not exists (select 1 from public.submissions u where u."assignmentId" = k.id and u."studentId" = s.id
+                      and (u."submittedAt" is not null or u.score is not null))
+  ), stu as (
+    select p.kind, p.aid, p.title, p.class_name, p.due, p.sid as recipient, 'student'::text as rtype, p.email,
+           coalesce((select jsonb_agg(jsonb_build_object('endpoint', ps.endpoint, 'p256dh', ps.p256dh, 'auth', ps.auth))
+                     from public.push_subscriptions ps where ps.student_id = p.sid), '[]'::jsonb) as subs,
+           ''::text as extra
+    from pending p where p.kind in ('day_before', 'hours_before')
+  ), tch as (
+    select p.kind, p.aid, p.title, p.class_name, p.due, t.user_id::text as recipient, 'teacher'::text as rtype,
+           (select u.email::text from auth.users u where u.id = t.user_id) as email,
+           coalesce((select jsonb_agg(jsonb_build_object('endpoint', ps.endpoint, 'p256dh', ps.p256dh, 'auth', ps.auth))
+                     from public.push_subscriptions ps where ps.user_id = t.user_id), '[]'::jsonb) as subs,
+           (select count(*) || ' học sinh chưa nộp: ' || string_agg(st.name, ', ' order by st.name)
+              from pending q join public.students st on st.id = q.sid
+             where q.aid = p.aid) as extra
+    from (select distinct kind, aid, title, class_name, due from pending where kind = 'teacher_due') p
+    join public.assignments x on x.id = p.aid
+    join public.teachers t on t.role = 'admin' or exists (select 1 from public.class_teachers ct where ct.user_id = t.user_id and ct.class_id = x."classId")
+  )
+  select r.* from (select * from stu union all select * from tch) r
+  where (r.email <> '' or jsonb_array_length(r.subs) > 0)
+    and not exists (select 1 from public.reminder_log l where l.kind = r.kind and l."assignmentId" = r.aid and l.recipient = r.recipient)
+$$;
+revoke execute on function public.pending_reminders(timestamptz) from public, anon, authenticated;
+grant execute on function public.pending_reminders(timestamptz) to service_role;
+revoke execute on function public.save_push_subscription(text, text, text), public.remove_push_subscription(text), public.set_my_email(text) from public, anon;
+grant execute on function public.save_push_subscription(text, text, text), public.remove_push_subscription(text), public.set_my_email(text) to authenticated;
 
 ------------------------------------------------------------------ Kho ảnh bài làm (riêng tư)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

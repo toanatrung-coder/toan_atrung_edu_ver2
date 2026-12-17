@@ -20,14 +20,23 @@ export async function compressImage(file, maxSide = 1600) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.75));
 }
 
-export async function uploadPhotos(studentId, files) {
-  if (files.length > 6) throw new Error('Tối đa 6 ảnh.');
-  const paths = [];
-  for (const file of files) {
-    const path = `${studentId}/${crypto.randomUUID()}.jpg`;
-    await client.upload(path, await compressImage(file));
-    paths.push(path);
-  }
+export const MAX_WORK_PHOTOS = 15;
+
+// Tải tối đa 15 ảnh; chạy song song 3 ảnh một lúc cho nhanh nhưng vẫn giữ đúng thứ tự trang.
+export async function uploadPhotos(studentId, files, onProgress = () => {}) {
+  if (files.length > MAX_WORK_PHOTOS) throw new Error(`Tối đa ${MAX_WORK_PHOTOS} ảnh.`);
+  const paths = new Array(files.length);
+  let next = 0, done = 0;
+  const worker = async () => {
+    while (next < files.length) {
+      const i = next++;
+      const path = `${studentId}/${crypto.randomUUID()}.jpg`;
+      await client.upload(path, await compressImage(files[i]));
+      paths[i] = path;
+      onProgress(++done, files.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, worker));
   return paths;
 }
 

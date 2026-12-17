@@ -29,6 +29,7 @@ async function editStudent(current, refresh) {
       { name: 'gender', label: 'Giới tính', type: 'select', options: [['Nam', 'Nam'], ['Nữ', 'Nữ']] },
       { name: 'dob', label: 'Ngày sinh', type: 'date' },
       { name: 'phone', label: 'SĐT phụ huynh', type: 'tel' },
+      ...(isCloud ? [{ name: 'email', label: 'Email nhận nhắc bài (không bắt buộc, cần sự đồng ý của phụ huynh)', type: 'email' }] : []),
       { name: 'status', label: 'Trạng thái', type: 'select', options: Object.entries(STATUS).map(([k, v]) => [k, v[0]]) },
     ],
     onSubmit: async (data) => {

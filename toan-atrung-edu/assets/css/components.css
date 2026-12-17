@@ -176,3 +176,8 @@ a.session:hover { border-color: var(--primary); }
 td.att-present { color: #1f9d55; font-weight: 700; } td.att-late { color: #b87400; font-weight: 700; }
 td.att-excused { color: #64748b; font-weight: 700; } td.att-absent { color: #d64545; font-weight: 700; }
 .table-wrap { overflow-x: auto; }
+
+/* v5.3: dòng chứa phân số/công thức cao không đè lên nhau; nút Sửa/Xóa không bị kéo dãn theo câu dài */
+.prose { line-height: 1.75; }
+.prose .katex { line-height: 1.5; display: inline-block; padding: .3em 0; }
+.list li > .actions { align-self: flex-start; flex: none; }

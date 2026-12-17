@@ -71,7 +71,7 @@ const mark = (v) => (v === true ? 'Đ' : v === false ? 'S' : '—');
 
 // Dòng tóm tắt đáp án (dành cho giáo viên).
 export function keyLine(q) {
-  if (isEssay(q)) return 'Tự luận';
+  if (isEssay(q)) return '';
   if (isTf(q)) return q.statements.map((s, k) => `${STATEMENT_LETTERS[k]}) ${s.answer ? 'Đúng' : 'Sai'}`).join('   ');
   return q.options.map((o, j) => `${LETTERS[j]}. ${o}${j === q.answer ? ' ✓' : ''}`).join('   ');
 }

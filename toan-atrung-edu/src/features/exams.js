@@ -5,6 +5,7 @@ import { reviewForm, bindReview } from './review.js';
 import { newId } from '../data/storageAdapter.js';
 import { removeExam } from '../domain/relations.js';
 import { gradeExam } from '../domain/grading.js';
+import { parseLatexExam } from '../domain/latexImport.js';
 import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer } from '../ui/examPaper.js';
 import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
 import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
@@ -27,6 +28,29 @@ async function editExam(current, done) {
       const saved = current ? await db.update('exams', current.id, data) : await db.create('exams', { ...data, questions: [] });
       toast('Đã lưu bài kiểm tra.');
       done(saved);
+    },
+  });
+}
+
+// Dán hoặc chọn tệp .tex/.txt soạn bằng LaTeX; web tách thành các câu hỏi tự luận có công thức.
+function importLatex(exam, refresh) {
+  formModal({
+    title: 'Dán đề soạn bằng LaTeX', submitLabel: 'Thêm vào đề',
+    values: { mode: 'group' },
+    fields: [
+      { name: 'source', label: 'Dán nội dung đề (có \\textbf, \\begin{enumerate}, \\item, công thức trong $...$)', type: 'textarea', rows: 10, full: true },
+      { name: 'file', label: 'Hoặc chọn tệp .tex / .txt', type: 'file', accept: '.tex,.txt,text/plain', full: true },
+      { name: 'mode', label: 'Cách tách câu', type: 'select', full: true, options: [['group', 'Mỗi nhóm "Câu N" là một câu hỏi (các mục a, b, c nằm trong đó)'], ['item', 'Mỗi \\item là một câu hỏi riêng']] },
+    ],
+    onSubmit: async (d) => {
+      const text = d.file ? await d.file.text() : d.source;
+      if (!text.trim()) throw new Error('Hãy dán nội dung đề hoặc chọn tệp.');
+      const found = parseLatexExam(text, { mode: d.mode, newId });
+      if (!found.length) throw new Error('Không tìm thấy câu hỏi nào trong nội dung này.');
+      const fresh = await db.get('exams', exam.id);
+      await db.update('exams', exam.id, { questions: [...fresh.questions, ...found] });
+      toast(`Đã thêm ${found.length} câu tự luận. Kiểm tra lại công thức rồi mở bài cho học sinh.`);
+      refresh();
     },
   });
 }
@@ -114,7 +138,7 @@ export async function examDetailPage(view, { params, refresh }) {
     <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
       ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span></span>
         <span class="actions"><button class="btn sm" data-action="editQ" data-id="${q.id}">Sửa</button><button class="btn sm danger" data-action="delQ" data-id="${q.id}">Xóa</button></span></li>`)}</ul>` : empty('Chưa có câu hỏi. Bạn vẫn có thể nhập điểm bài thi giấy bên dưới.')}
-      <div class="form-actions"><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
+      <div class="form-actions"><button class="btn" data-action="importQ">Dán đề LaTeX</button><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
     </section>
     <section class="card"><h2>Bảng điểm (thang 10)</h2>${scoreSheet(students.filter((s) => s.classId === exam.classId), results.filter((r) => r.examId === exam.id), 10, (sid) => `#/exams/${exam.id}/review/${sid}`)}</section>`);
   bindActions(view, {
@@ -126,6 +150,7 @@ export async function examDetailPage(view, { params, refresh }) {
       refresh();
     },
     addQ: () => editQuestion(exam, null, refresh),
+    importQ: () => importLatex(exam, refresh),
     editQ: (id) => editQuestion(exam, exam.questions.find((q) => q.id === id), refresh),
     delQ: async (id) => {
       if (!(await confirmDialog('Xóa câu hỏi này? Điểm đã lưu không được tính lại.'))) return;

@@ -7,10 +7,11 @@ import { badge, empty, table, bindActions, confirmDialog, toast } from '../ui/co
 import { materialButtons, openViewer } from '../ui/viewer.js';
 import { roadmap, lessonPlayer, progressSummary } from '../ui/learning.js';
 import { uploadPhotos, photoSlots, loadPhotos } from '../ui/photos.js';
+import { mountPushCard } from '../ui/push.js';
 import { answerInputs, collectAnswers, restoreAnswers } from '../ui/examPaper.js';
 
 const home = () => client.rpc('student_home');
-const photoInput = html`<label class="field">Ảnh bài làm (chụp hoặc chọn, tối đa 6 ảnh)<input type="file" id="photos" accept="image/*" multiple></label>`;
+const photoInput = html`<label class="field">Ảnh bài làm (chụp hoặc chọn, tối đa 15 ảnh)<input type="file" id="photos" accept="image/*" multiple></label>`;
 
 function assignmentState(a, sub) {
   if (sub?.score != null) return badge(`Điểm ${formatScore(sub.score)}/${a.maxScore}`, 'success');
@@ -44,7 +45,18 @@ async function homePage(view) {
     ${d.lessons.length ? html`<section class="card"><h2><a href="#/lessons">Lộ trình học của em →</a></h2>${progressSummary(d.lessons, d.progress ?? [])}</section>` : ''}
     <section class="card"><h2>Bài kiểm tra đang mở</h2>${table(['Bài', 'Thời gian', 'Trạng thái', ''], examRows(d, open), 'Không có bài kiểm tra đang mở.')}</section>
     <section class="card"><h2>Bài tập chưa nộp</h2>${table(['Bài', 'Hạn', 'Trạng thái'], assignmentRows(d, todo), 'Em đã nộp hết bài tập.')}</section>
-    <section class="card"><h2>Thông báo mới</h2>${d.notifications.length ? html`<ul class="list">${d.notifications.slice(0, 3).map((n) => html`<li><a href="#/notifications">${n.title}</a><span class="muted">${formatDate(n.createdAt)}</span></li>`)}</ul>` : empty('Chưa có thông báo.')}</section>`);
+    <section class="card"><h2>Thông báo mới</h2>${d.notifications.length ? html`<ul class="list">${d.notifications.slice(0, 3).map((n) => html`<li><a href="#/notifications">${n.title}</a><span class="muted">${formatDate(n.createdAt)}</span></li>`)}</ul>` : empty('Chưa có thông báo.')}</section>
+    <div id="reminders"></div>`);
+  const box = view.querySelector('#reminders');
+  if (await mountPushCard(box, { audience: 'student' })) {
+    box.insertAdjacentHTML('beforeend', String(html`<section class="card"><h2>Email nhận nhắc (không bắt buộc)</h2>
+      <p class="muted">Nhập email của em hoặc của phụ huynh nếu muốn nhận thêm nhắc nộp bài qua email. Để trống = không nhận email. Chỉ dùng để gửi nhắc bài tập.</p>
+      <form id="emailForm" class="actions"><input type="email" name="email" value="${d.student.email ?? ''}" placeholder="ten@gmail.com" autocomplete="email"><button class="btn primary">Lưu email</button></form></section>`));
+    box.querySelector('#emailForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await client.rpc('set_my_email', { p_email: new FormData(e.target).get('email') }); toast('Đã lưu email.'); } catch (err) { toast(err.message.includes('students_email_ok') ? 'Email không hợp lệ.' : err.message, 'error'); }
+    });
+  }
 }
 
 async function assignmentsPage(view) {
@@ -76,7 +88,7 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
       button.textContent = 'Đang gửi…';
       try {
         // Không chọn ảnh mới thì giữ ảnh đã nộp.
-        const photos = files.length ? await uploadPhotos(d.student.id, files) : sub?.photos ?? [];
+        const photos = files.length ? await uploadPhotos(d.student.id, files, (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; }) : sub?.photos ?? [];
         await client.rpc('submit_assignment', { p_id: a.id, p_text: text, p_photos: photos });
       } finally {
         button.disabled = false;
@@ -121,7 +133,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
     button.disabled = true;
     button.textContent = 'Đang nộp…';
     try {
-      uploaded ??= await uploadPhotos(d.student.id, [...paper.querySelector('#photos').files]);
+      uploaded ??= await uploadPhotos(d.student.id, [...paper.querySelector('#photos').files], (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
       await client.rpc('submit_exam', { p_id: exam.id, p_answers: collect(), p_photos: uploaded });
       localStorage.removeItem(draftKey);
       toast('Đã nộp bài.');

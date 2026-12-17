@@ -23,3 +23,17 @@
 - Học sinh mở bài tập sẽ thấy ảnh đề ngay trong trang. Ảnh nằm trong kho riêng tư, chỉ người đã đăng nhập xem được.
 - Sửa bài tập: bỏ chọn ảnh cũ để xóa, thêm ảnh mới; tổng không quá 5 ảnh.
 - Cách nâng cấp: chạy lại toàn bộ `supabase/schema.sql` rồi tải nội dung thư mục lên.
+
+## Bổ sung v5.3 — Dán đề soạn bằng LaTeX
+- Trang chi tiết bài kiểm tra có nút **Dán đề LaTeX**: dán nội dung hoặc chọn tệp `.tex` / `.txt`.
+- Web bỏ các lệnh `\textbf`, `\begin{enumerate}`, `\item`..., giữ công thức trong `$...$` và tách thành câu hỏi tự luận. Có hai cách tách: mỗi nhóm "Câu N" là một câu (các mục a, b, c nằm trong đó), hoặc mỗi `\item` là một câu.
+- Công thức được phép xuống dòng giữa hai dấu `$`. Dòng chứa phân số cao không còn đè lên nhau.
+- Bản này không đổi cơ sở dữ liệu: KHÔNG cần chạy lại `schema.sql`, chỉ tải code lên.
+
+
+## v5.4 – Nhắc hạn nộp bài (thông báo đẩy + email)
+Xem `docs/NHAC-HAN-NOP-BAI.md`. Cần chạy lại `supabase/schema.sql` (thêm bảng và hàm, không mất dữ liệu).
+
+
+## v5.5 – Nộp tối đa 15 ảnh
+Học sinh nộp bài tập/bài kiểm tra tối đa **15 ảnh** một lượt (trước là 6); ảnh tải song song 3 ảnh một lúc, nút hiện tiến độ "Đang tải ảnh 3/15…". Cần chạy lại `supabase/schema.sql` (đổi giới hạn trong máy chủ).

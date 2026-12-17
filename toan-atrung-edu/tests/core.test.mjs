@@ -121,3 +121,32 @@ test('học phí: chỉ tính buổi có mặt và đi trễ, theo giá của l�
   assert.deepEqual([r2.sessions, r2.due, r2.owed], [1, 200000, 200000]);
   assert.equal(computeMonth({ students, attendance, fees: [], payments: [], month: '2026-12' })[0].due, 0);
 });
+
+test('nhập đề LaTeX: tách câu, bỏ lệnh trình bày, nối công thức bị xuống dòng', async () => {
+  const { parseLatexExam } = await import('../src/domain/latexImport.js');
+  const src = String.raw`\textbf{Câu 1: Tìm $x$ biết}
+
+\begin{enumerate}
+    \item $3x-\dfrac{12}{5}=-0,6$
+
+    \item $\left(\dfrac{2x}{5}-1\right):
+    (-5)=\dfrac{1}{4}$
+\end{enumerate}
+
+Đoạn lẻ không có danh sách.
+
+\textbf{Câu 2}
+\begin{itemize}\item $a^2$\end{itemize}`;
+  let n = 0;
+  const newId = () => 'q' + n++;
+  const group = parseLatexExam(src, { newId });
+  assert.deepEqual(group.map((q) => q.type), ['text', 'text', 'text']);
+  assert.equal(group[0].text, 'Câu 1: Tìm $x$ biết\na) $3x-\\dfrac{12}{5}=-0,6$\nb) $\\left(\\dfrac{2x}{5}-1\\right): (-5)=\\dfrac{1}{4}$');
+  assert.equal(group[1].text, 'Đoạn lẻ không có danh sách.');
+  assert.equal(group[2].text, 'Câu 2\na) $a^2$');
+  const items = parseLatexExam(src, { mode: 'item', newId });
+  assert.equal(items.length, 4);
+  assert.equal(items[1].text, 'Câu 1: Tìm $x$ biết\nb) $\\left(\\dfrac{2x}{5}-1\\right): (-5)=\\dfrac{1}{4}$');
+  assert.ok(items.every((q) => !/\\(textbf|item|begin|end)\b/.test(q.text)));
+  assert.deepEqual(parseLatexExam('   '), []);
+});

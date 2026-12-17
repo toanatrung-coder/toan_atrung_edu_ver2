@@ -1,7 +1,7 @@
-// Hiển thị công thức toán: viết LaTeX giữa $...$ (cùng dòng) hoặc $$...$$ (riêng dòng).
+// Hiển thị công thức toán: viết LaTeX giữa $...$ (được xuống dòng) hoặc $$...$$ (riêng dòng).
 // Ví dụ: $x^2 - 5x + 6 = 0$, $\frac{a}{b}$, $\sqrt{x+1}$. Thư viện KaTeX chỉ nạp khi trang có công thức.
 const BASE = new URL('../../assets/vendor/katex/', import.meta.url).href;
-const PATTERN = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
+const PATTERN = /\$\$([\s\S]+?)\$\$|\$([^$]{1,2000}?)\$/g; // công thức có thể xuống dòng
 let loading = null;
 
 function load() {

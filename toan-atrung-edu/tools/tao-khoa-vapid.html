@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tạo khóa VAPID</title>
+<style>body{font-family:Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;line-height:1.5}code,textarea{width:100%;box-sizing:border-box;font-family:monospace;word-break:break-all}textarea{height:4.5em}button{padding:10px 16px;font-size:16px}.warn{background:#fff3cd;padding:10px;border-radius:6px}</style></head>
+<body>
+<h1>Tạo khóa VAPID cho thông báo đẩy</h1>
+<p>Trang này tạo khóa <b>ngay trong trình duyệt của bạn</b>, không gửi đi đâu. Mở tệp này bằng cách nhấp đúp (không cần mạng).</p>
+<button id="go">Tạo cặp khóa mới</button>
+<h3>1) Khóa CÔNG KHAI → dán vào <code>config.js</code> (VAPID_PUBLIC_KEY) và vào Secrets của Supabase</h3>
+<textarea id="pub" readonly></textarea>
+<h3>2) Khóa RIÊNG → CHỈ dán vào Secrets của Supabase (VAPID_PRIVATE_KEY)</h3>
+<div class="warn">Không đưa khóa riêng lên GitHub, không gửi qua chat/email/Zalo. Lộ khóa riêng thì người khác giả mạo được thông báo — khi đó hãy tạo cặp mới.</div>
+<textarea id="priv" readonly></textarea>
+<script>
+const b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+document.getElementById('go').onclick = async () => {
+  const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey));
+  const jwk = await crypto.subtle.exportKey('jwk', k.privateKey);
+  document.getElementById('pub').value = b64(pub);
+  document.getElementById('priv').value = jwk.d;
+};
+</script></body></html>
