@@ -78,6 +78,20 @@ create table if not exists public.notifications (
   created_at timestamptz not null default now()
 );
 
+-- v5.6: giám sát bài thi (số lần vào, nhật ký thoát khỏi bài) – thêm cột, giữ nguyên dữ liệu cũ
+alter table public.exams add column if not exists "maxEntries" int not null default 3;
+alter table public.exams drop constraint if exists exams_max_entries_ok;
+alter table public.exams add constraint exams_max_entries_ok check ("maxEntries" between 1 and 20);
+do $$ begin
+  -- lần nâng cấp đầu: bài đã bắt đầu từ bản cũ được tính là đã vào 1 lần (chỉ làm một lần, không lặp khi chạy lại)
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'examResults' and column_name = 'entries') then
+    alter table public."examResults" add column entries int not null default 0;
+    update public."examResults" set entries = 1 where "startedAt" is not null;
+  end if;
+end $$;
+alter table public."examResults" add column if not exists violations jsonb not null default '[]';
+alter table public."examResults" add column if not exists "alertsSeen" int not null default 0;
+
 -- v3: buổi học gồm nhiều phần + tiến độ (thêm cột/bảng, giữ nguyên dữ liệu cũ)
 alter table public.lessons add column if not exists sections jsonb not null default '[]';
 alter table public.lessons add column if not exists position int not null default 0;
@@ -411,9 +425,9 @@ create or replace function public.strip_answers(p_questions jsonb) returns jsonb
 language sql immutable set search_path = '' as $$
   select coalesce(jsonb_agg(
     case when q.value ->> 'type' = 'tf' then
-      (q.value - 'answer') || jsonb_build_object('statements',
+      (q.value - 'answer' - 'solution') || jsonb_build_object('statements',
         (select coalesce(jsonb_agg(st.value - 'answer' order by st.ordinality), '[]') from jsonb_array_elements(coalesce(q.value -> 'statements', '[]')) with ordinality st))
-    else q.value - 'answer' end order by q.ordinality), '[]')
+    else q.value - 'answer' - 'solution' end order by q.ordinality), '[]')
   from jsonb_array_elements(p_questions) with ordinality q
 $$;
 
@@ -439,8 +453,8 @@ begin
     'assignments', (select coalesce(json_agg(a order by a."dueDate" desc), '[]') from public.assignments a where a."classId" = cls.id),
     'submissions', (select coalesce(json_agg(s), '[]') from public.submissions s join public.assignments a on a.id = s."assignmentId" where s."studentId" = me.id and a."classId" = cls.id),
     -- KHÔNG trả về questions (có đáp án)
-    'exams', (select coalesce(json_agg(json_build_object('id', e.id, 'title', e.title, 'date', e.date, 'duration', e.duration, 'isOpen', e."isOpen", 'questionCount', jsonb_array_length(e.questions)) order by e.date desc), '[]') from public.exams e where e."classId" = cls.id),
-    'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt")), '[]') from public."examResults" r where r."studentId" = me.id),
+    'exams', (select coalesce(json_agg(json_build_object('id', e.id, 'title', e.title, 'date', e.date, 'duration', e.duration, 'isOpen', e."isOpen", 'maxEntries', e."maxEntries", 'questionCount', jsonb_array_length(e.questions)) order by e.date desc), '[]') from public.exams e where e."classId" = cls.id),
+    'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt", 'entries', r.entries)), '[]') from public."examResults" r where r."studentId" = me.id),
     'notifications', (select coalesce(json_agg(n order by n."createdAt" desc, n.created_at desc), '[]') from public.notifications n where n."classId" in ('', cls.id))
   );
 end $$;
@@ -476,25 +490,36 @@ end $$;
 
 create or replace function public.start_exam(p_id text) returns json
 language plpgsql security definer set search_path = '' as $$
-declare me public.students; ex public.exams%rowtype; r public."examResults"%rowtype;
+declare me public.students; ex public.exams%rowtype; r public."examResults"%rowtype; v_used int;
 begin
   me := public.require_student();
   select * into ex from public.exams where id = p_id and "classId" = me."classId";
   if not found then raise exception 'Không tìm thấy bài kiểm tra.'; end if;
-  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id;
+  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id for update;
   if r."submittedAt" is not null or r.score is not null then raise exception 'Em đã hoàn thành bài này.'; end if;
   if not ex."isOpen" then raise exception 'Bài kiểm tra chưa mở hoặc đã đóng.'; end if;
   if jsonb_array_length(ex.questions) = 0 then raise exception 'Bài chưa có câu hỏi.'; end if;
   if r.id is null then
     -- chụp lại đề tại thời điểm bắt đầu, giáo viên sửa đề sau đó không làm lệch điểm
-    insert into public."examResults" ("examId", "studentId", source, questions, "startedAt")
-    values (p_id, me.id, 'online', ex.questions, now())
+    insert into public."examResults" ("examId", "studentId", source, questions, "startedAt", entries)
+    values (p_id, me.id, 'online', ex.questions, now(), 1)
     on conflict ("examId", "studentId") do nothing;
     select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id;
+  else
+    v_used := r.entries;
+    if v_used >= ex."maxEntries" then
+      raise exception 'Em đã dùng hết % lần vào làm bài. Hãy báo giáo viên nếu cần được vào lại.', ex."maxEntries";
+    end if;
+    update public."examResults" set entries = v_used + 1,
+      violations = case when jsonb_array_length(violations) < 100
+        then violations || jsonb_build_array(jsonb_build_object('at', now(), 'reason', 'Vào lại bài (lần ' || (v_used + 1) || ')')) else violations end
+    where id = r.id;
+    select * into r from public."examResults" where id = r.id;
   end if;
   return json_build_object(
     'title', ex.title,
     'secondsLeft', greatest(0, floor(extract(epoch from r."startedAt" + make_interval(mins => ex.duration) - now()))),
+    'entries', r.entries, 'maxEntries', ex."maxEntries",
     'questions', public.strip_answers(r.questions));
 end $$;
 
@@ -562,7 +587,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
@@ -669,6 +694,75 @@ revoke execute on function public.pending_reminders(timestamptz) from public, an
 grant execute on function public.pending_reminders(timestamptz) to service_role;
 revoke execute on function public.save_push_subscription(text, text, text), public.remove_push_subscription(text), public.set_my_email(text) from public, anon;
 grant execute on function public.save_push_subscription(text, text, text), public.remove_push_subscription(text), public.set_my_email(text) to authenticated;
+
+------------------------------------------------------------------ v5.6: ảnh minh họa câu hỏi + cảnh báo thoát khỏi bài thi
+-- Ảnh minh họa nằm trong từng câu hỏi (questions[].images), tối đa 3 ảnh/câu, đường dẫn task/<mã>.jpg trong kho riêng tư.
+create or replace function public.valid_exam_images(p_questions jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select jsonb_typeof(p_questions) = 'array' and not exists (
+    select 1 from jsonb_array_elements(p_questions) q
+    where q.value ? 'images' and (
+      jsonb_typeof(q.value -> 'images') <> 'array' or jsonb_array_length(q.value -> 'images') > 3
+      or exists (select 1 from jsonb_array_elements(q.value -> 'images') v
+                 where jsonb_typeof(v.value) <> 'string' or (v.value #>> '{}') !~ '^task/[A-Za-z0-9-]+\.jpg$')))
+$$;
+alter table public.exams drop constraint if exists exams_images_ok;
+alter table public.exams add constraint exams_images_ok check (public.valid_exam_images(questions));
+
+-- Học sinh báo: vừa rời / đã quay lại bài thi (thoát toàn màn hình, chuyển tab, mở ứng dụng khác).
+create or replace function public.log_exam_event(p_id text, p_kind text, p_reason text default '', p_seconds int default 0) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare me public.students; r public."examResults"%rowtype; n int;
+begin
+  me := public.require_student();
+  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id for update;
+  if not found or r."startedAt" is null or r."submittedAt" is not null or r.score is not null then return false; end if;
+  n := jsonb_array_length(r.violations);
+  if p_kind = 'leave' then
+    if n >= 100 then return false; end if;
+    update public."examResults" set violations = violations || jsonb_build_array(jsonb_build_object('at', now(), 'reason', left(coalesce(nullif(btrim(p_reason), ''), 'Rời khỏi bài thi'), 80)))
+      where id = r.id;
+  elsif p_kind = 'back' and n > 0 and not (r.violations -> (n - 1)) ? 'seconds' then
+    update public."examResults" set violations = jsonb_set(violations, array[(n - 1)::text, 'seconds'], to_jsonb(least(greatest(coalesce(p_seconds, 0), 0), 86400)))
+      where id = r.id;
+  else return false; end if;
+  return true;
+end $$;
+
+-- Cảnh báo cho quản trị và giáo viên được phân công lớp (my_class đã gồm quản trị).
+create or replace function public.exam_alert_count() returns int
+language sql stable security definer set search_path = '' as $$
+  select case when public.is_teacher() then (
+    select count(*)::int from public."examResults" r join public.exams e on e.id = r."examId"
+    where jsonb_array_length(r.violations) > r."alertsSeen" and public.my_class(e."classId")) else 0 end
+$$;
+
+create or replace function public.exam_alerts() returns json
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.is_teacher() then raise exception 'Chỉ giáo viên'; end if;
+  return (select coalesce(json_agg(x order by x.last desc), '[]') from (
+    select r.id, r."examId", e.title as "examTitle", s.name as "studentName", s.code as "studentCode", c.name as "className",
+           r.entries, e."maxEntries", r.violations, (jsonb_array_length(r.violations) > r."alertsSeen") as unread,
+           (r."submittedAt" is not null) as submitted,
+           (select max((v ->> 'at')::timestamptz) from jsonb_array_elements(r.violations) v) as last
+    from public."examResults" r join public.exams e on e.id = r."examId" join public.students s on s.id = r."studentId"
+    join public.classes c on c.id = e."classId"
+    where jsonb_array_length(r.violations) > 0 and public.my_class(e."classId")
+    order by 11 desc limit 200) x);
+end $$;
+
+create or replace function public.exam_alerts_seen(p_result text) returns boolean
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_teacher() then raise exception 'Chỉ giáo viên'; end if;
+  update public."examResults" r set "alertsSeen" = jsonb_array_length(r.violations)
+   where r.id = p_result and public.my_exam(r."examId");
+  return true;
+end $$;
+
+revoke execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text) from public, anon;
+grant execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text) to authenticated;
 
 ------------------------------------------------------------------ Kho ảnh bài làm (riêng tư)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

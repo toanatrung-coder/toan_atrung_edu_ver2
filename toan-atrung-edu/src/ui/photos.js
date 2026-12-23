@@ -1,5 +1,6 @@
 import { html } from '../core/html.js';
 import { client, isCloud } from '../data/db.js';
+import { toast } from './components.js';
 
 // Thu nhỏ ảnh trước khi tải lên để tiết kiệm dung lượng và 4G của học sinh.
 export async function compressImage(file, maxSide = 1600) {
@@ -77,4 +78,55 @@ export function loadPhotos(root, onCleanup) {
       link.textContent = 'Không tải được ảnh';
     }
   });
+}
+
+// Khay ảnh nằm ngang cho học sinh: xem lại ảnh đã chụp/chọn, bấm × ở góc ảnh để xóa, thêm tiếp bằng ô "+".
+// Ảnh chỉ được tải lên máy chủ khi bấm Nộp bài, nên xóa ở đây là xóa hẳn, không để lại gì trên máy chủ.
+export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài làm', onChange = () => {}, onPick = () => {} } = {}) {
+  let items = []; // { file, url }
+  root.classList.add('tray-wrap');
+  root.innerHTML = '';
+  const title = document.createElement('div'); title.className = 'tray-title';
+  const row = document.createElement('div'); row.className = 'tray'; row.setAttribute('role', 'list');
+  const hint = document.createElement('div'); hint.className = 'muted tray-hint';
+  root.append(title, row, hint);
+
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*'; input.multiple = true; input.hidden = true;
+  root.append(input);
+
+  const draw = () => {
+    title.textContent = `${label} (${items.length}/${max})`;
+    row.replaceChildren(...items.map((it, i) => {
+      const cell = document.createElement('div'); cell.className = 'tray-item'; cell.setAttribute('role', 'listitem');
+      const img = document.createElement('img'); img.src = it.url; img.alt = `Ảnh ${i + 1}`;
+      const num = document.createElement('span'); num.className = 'tray-num'; num.textContent = i + 1;
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'tray-del'; del.textContent = '×';
+      del.setAttribute('aria-label', `Xóa ảnh ${i + 1}`); del.title = 'Xóa ảnh này';
+      del.addEventListener('click', () => { URL.revokeObjectURL(it.url); items = items.filter((x) => x !== it); draw(); onChange(); });
+      cell.append(img, num, del);
+      return cell;
+    }));
+    if (items.length < max) {
+      const add = document.createElement('button'); add.type = 'button'; add.className = 'tray-add';
+      add.innerHTML = '<span>+</span><small>Chụp / chọn ảnh</small>';
+      add.addEventListener('click', () => { onPick(); input.click(); });
+      row.append(add);
+    }
+    hint.textContent = items.length ? 'Kiểm tra kỹ từng ảnh. Chụp sai thì bấm × ở góc ảnh để xóa rồi thêm ảnh mới.' : 'Chưa có ảnh nào.';
+  };
+  input.addEventListener('change', () => {
+    const picked = [...input.files].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(f.name));
+    const room = max - items.length;
+    if (picked.length > room) toast(`Chỉ thêm được ${room} ảnh nữa (tối đa ${max}).`, 'error');
+    for (const file of picked.slice(0, Math.max(0, room))) items.push({ file, url: URL.createObjectURL(file) });
+    input.value = '';
+    draw(); onChange();
+  });
+  draw();
+  return {
+    files: () => items.map((x) => x.file),
+    clear: () => { items.forEach((x) => URL.revokeObjectURL(x.url)); items = []; draw(); onChange(); },
+    destroy: () => items.forEach((x) => URL.revokeObjectURL(x.url)),
+  };
 }

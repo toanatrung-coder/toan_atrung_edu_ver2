@@ -6,12 +6,13 @@ import { studentSummary } from '../domain/grading.js';
 import { badge, empty, table, bindActions, confirmDialog, toast } from '../ui/components.js';
 import { materialButtons, openViewer } from '../ui/viewer.js';
 import { roadmap, lessonPlayer, progressSummary } from '../ui/learning.js';
-import { uploadPhotos, photoSlots, loadPhotos } from '../ui/photos.js';
+import { uploadPhotos, photoSlots, loadPhotos, photoTray } from '../ui/photos.js';
 import { mountPushCard } from '../ui/push.js';
-import { answerInputs, collectAnswers, restoreAnswers } from '../ui/examPaper.js';
+import { createProctor } from '../ui/proctor.js';
+import { answerInputs, collectAnswers, restoreAnswers, questionImages } from '../ui/examPaper.js';
 
 const home = () => client.rpc('student_home');
-const photoInput = html`<label class="field">Ảnh bài làm (chụp hoặc chọn, tối đa 15 ảnh)<input type="file" id="photos" accept="image/*" multiple></label>`;
+const photoInput = html`<div class="field" id="photoTray"></div>`;
 
 function assignmentState(a, sub) {
   if (sub?.score != null) return badge(`Điểm ${formatScore(sub.score)}/${a.maxScore}`, 'success');
@@ -79,9 +80,11 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
       <label class="field">Gõ câu trả lời<textarea id="text" rows="8" maxlength="10000">${sub?.answerText ?? ''}</textarea></label>
       ${photoInput}<div class="form-actions"><button class="btn primary" data-action="send">Nộp bài</button></div></section>`}`);
   loadPhotos(view, onCleanup);
+  const tray = view.querySelector('#photoTray') ? photoTray(view.querySelector('#photoTray')) : null;
+  if (tray) onCleanup(tray.destroy);
   bindActions(view, {
     send: async (_, button) => {
-      const files = [...view.querySelector('#photos').files];
+      const files = tray.files();
       const text = view.querySelector('#text').value.trim();
       if (!text && !files.length) throw new Error('Hãy gõ câu trả lời hoặc thêm ảnh.');
       button.disabled = true;
@@ -112,16 +115,26 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
   const r = d.examResults.find((x) => x.examId === exam.id);
   const done = r?.submittedAt || r?.score != null;
   view.innerHTML = String(html`
-    <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a></div>
-    <section class="card"><h2>${exam.title} ${examState(exam, r)}</h2><p>${exam.questionCount} câu · ${exam.duration} phút</p>
+    <div class="toolbar exam-hide"><a class="btn" href="#/exams">← Kiểm tra</a></div>
+    <section class="card exam-hide"><h2>${exam.title} ${examState(exam, r)}</h2><p>${exam.questionCount} câu · ${exam.duration} phút · được vào làm bài tối đa ${exam.maxEntries ?? 1} lần${r?.entries ? ` (em đã vào ${r.entries} lần)` : ''}</p>
       ${r?.note ? html`<p class="prose"><b>Nhận xét:</b> ${r.note}</p>` : ''}
-      ${!done && exam.isOpen ? html`<p class="muted">Đồng hồ chạy từ lúc bắt đầu, kể cả khi em thoát ra.</p><button class="btn primary" data-action="start">${r?.startedAt ? 'Làm tiếp' : 'Bắt đầu làm bài'}</button>` : ''}
+      ${!done && exam.isOpen ? html`<p class="muted">Bài thi làm ở chế độ toàn màn hình. Đồng hồ chạy từ lúc bắt đầu, kể cả khi em thoát ra. Mỗi lần em thoát toàn màn hình, chuyển tab hoặc mở ứng dụng khác đều được ghi lại và báo cho thầy cô.</p><button class="btn primary" data-action="start">${r?.startedAt ? 'Làm tiếp' : 'Bắt đầu làm bài'}</button>` : ''}
     </section><div id="paper"></div>`);
 
   const paper = view.querySelector('#paper');
   const draftKey = `atrung-edu:draft:${d.student.id}:${exam.id}`;
-  let timer = null, deadline = 0, questions = [], sending = false, uploaded = null;
-  onCleanup(() => clearInterval(timer));
+  let timer = null, deadline = 0, questions = [], sending = false, uploaded = null, tray = null, finished = false;
+  const proctor = createProctor({
+    onLeave: (reason) => client.rpc('log_exam_event', { p_id: exam.id, p_kind: 'leave', p_reason: reason }),
+    onBack: (seconds) => client.rpc('log_exam_event', { p_id: exam.id, p_kind: 'back', p_seconds: seconds }),
+  });
+  let live = false;
+  onCleanup(() => {
+    clearInterval(timer);
+    tray?.destroy();
+    if (live && !finished) proctor.leaveNow('Rời khỏi trang làm bài');
+    proctor.stop();
+  });
 
   const collect = () => collectAnswers(paper, questions);
 
@@ -133,9 +146,11 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
     button.disabled = true;
     button.textContent = 'Đang nộp…';
     try {
-      uploaded ??= await uploadPhotos(d.student.id, [...paper.querySelector('#photos').files], (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
+      uploaded ??= await uploadPhotos(d.student.id, tray.files(), (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
       await client.rpc('submit_exam', { p_id: exam.id, p_answers: collect(), p_photos: uploaded });
       localStorage.removeItem(draftKey);
+      finished = true;
+      proctor.stop();
       toast('Đã nộp bài.');
       refresh();
     } catch (error) {
@@ -148,7 +163,9 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
 
   const tick = () => {
     const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
-    paper.querySelector('#timer').textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    const clock = paper.querySelector('#timer');
+    clock.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    clock.classList.toggle('low', left <= 60);
     if (left === 0) {
       clearInterval(timer);
       submit().catch((e) => toast(e.message, 'error'));
@@ -157,12 +174,22 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
 
   bindActions(view, {
     start: async (_, button) => {
-      const data = await client.rpc('start_exam', { p_id: exam.id });
+      // Vào toàn màn hình ngay trong lúc bấm nút (trình duyệt chỉ cho phép khi có thao tác của người dùng).
+      const began = proctor.begin();
+      let data;
+      try {
+        data = await client.rpc('start_exam', { p_id: exam.id });
+      } catch (error) {
+        proctor.stop();
+        throw error;
+      }
+      await began;
+      live = true;
       button.remove();
       questions = data.questions;
-      paper.innerHTML = String(html`<section class="card"><div class="timer sticky" id="timer"></div>
+      paper.innerHTML = String(html`<section class="card"><div class="timer exam-clock" id="timer" aria-live="off"></div>
         ${questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
-          ${answerInputs(q, i)}</fieldset>`)}
+          ${questionImages(q)}${answerInputs(q, i)}</fieldset>`)}
         ${photoInput}<div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       let draft = {};
       try { draft = JSON.parse(localStorage.getItem(draftKey)) ?? {}; } catch { /* bỏ nháp hỏng */ }
@@ -170,7 +197,8 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
       paper.addEventListener('input', () => {
         try { localStorage.setItem(draftKey, JSON.stringify(collect())); } catch { /* bộ nhớ đầy */ }
       });
-      paper.querySelector('#photos').addEventListener('change', () => { uploaded = null; });
+      loadPhotos(paper, onCleanup);
+      tray = photoTray(paper.querySelector('#photoTray'), { onChange: () => { uploaded = null; }, onPick: () => proctor.suppress() });
       deadline = Date.now() + data.secondsLeft * 1000;
       // Đã hết giờ khi mở lại: để em xem nháp và tự bấm nộp (sẽ ghi nhận trễ).
       if (data.secondsLeft > 0) { timer = setInterval(tick, 500); tick(); }
@@ -184,7 +212,8 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
   // Bấm "Làm bài" ở danh sách: mở thẳng đề. Lần đầu hỏi lại vì đồng hồ bắt đầu chạy.
   const startButton = view.querySelector('[data-action=start]');
   if (auto && startButton) {
-    if (r?.startedAt || (await confirmDialog(`Bắt đầu làm "${exam.title}"? Thời gian ${exam.duration} phút, đồng hồ chạy ngay và không dừng lại được.`, 'Bắt đầu'))) startButton.click();
+    // Đã vào bài trước đó (tải lại trang): phải bấm "Làm tiếp" để trình duyệt cho phép toàn màn hình và tính 1 lần vào.
+    if (!r?.startedAt && (await confirmDialog(`Bắt đầu làm "${exam.title}"? Thời gian ${exam.duration} phút, đồng hồ chạy ngay và không dừng lại được. Bài thi mở toàn màn hình; em được vào tối đa ${exam.maxEntries ?? 1} lần, mỗi lần thoát ra ngoài sẽ báo cho thầy cô.`, 'Bắt đầu'))) startButton.click();
   }
 }
 

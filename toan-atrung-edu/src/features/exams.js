@@ -1,28 +1,30 @@
 import { html } from '../core/html.js';
 import { db, isCloud } from '../data/db.js';
-import { photoSlots, loadPhotos } from '../ui/photos.js';
+import { photoSlots, loadPhotos, uploadTaskImages } from '../ui/photos.js';
 import { reviewForm, bindReview } from './review.js';
 import { newId } from '../data/storageAdapter.js';
 import { removeExam } from '../domain/relations.js';
 import { gradeExam } from '../domain/grading.js';
 import { parseLatexExam } from '../domain/latexImport.js';
-import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer } from '../ui/examPaper.js';
+import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer, questionImages, questionImageList, MAX_QUESTION_IMAGES } from '../ui/examPaper.js';
 import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
 import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
 import { classOptions, classMap, requireClasses } from './shared.js';
 import { scoreSheet, saveScores } from './scoreSheet.js';
+import { violationItems } from './examAlerts.js';
 
 async function editExam(current, done) {
   const classes = await db.list('classes');
   requireClasses(classes);
   formModal({
     title: current ? 'Sửa bài kiểm tra' : 'Tạo bài kiểm tra',
-    values: current ?? { classId: classes[0].id, date: toISODate(), duration: 15 },
+    values: current ? { ...current, maxEntries: current.maxEntries ?? 3 } : { classId: classes[0].id, date: toISODate(), duration: 15, maxEntries: 3 },
     fields: [
       { name: 'title', label: 'Tên bài kiểm tra', required: true, full: true },
       ...(current ? [] : [{ name: 'classId', label: 'Lớp', type: 'select', options: classOptions(classes) }]),
       { name: 'date', label: 'Ngày kiểm tra', type: 'date', required: true },
       { name: 'duration', label: 'Thời gian (phút)', type: 'number', min: 1, max: 180, step: 1, required: true },
+      { name: 'maxEntries', label: 'Số lần học sinh được vào làm bài', type: 'number', min: 1, max: 20, step: 1, required: true, full: true, hint: 'Mỗi lần mở lại bài (tải lại trang, quay lại sau khi thoát) tính là 1 lần vào. Hết số lần thì học sinh không vào lại được, trừ khi thầy cô cho vào lại.' },
     ],
     onSubmit: async (data) => {
       const saved = current ? await db.update('exams', current.id, data) : await db.create('exams', { ...data, questions: [] });
@@ -57,7 +59,7 @@ function importLatex(exam, refresh) {
 
 function editQuestion(exam, question, refresh) {
   const values = question
-    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0),
+    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0), solution: question.solution ?? '', keep: questionImageList(question).map((_, i) => String(i)),
         ...Object.fromEntries((question.options ?? []).map((o, i) => ['o' + i, o])),
         ...Object.fromEntries((question.statements ?? []).flatMap((st, i) => [['s' + i, st.text], ['a' + i, st.answer ? 'D' : 'S']])) }
     : { type: 'mc', answer: '0', a0: 'D', a1: 'D', a2: 'D', a3: 'D' };
@@ -70,13 +72,20 @@ function editQuestion(exam, question, refresh) {
     values,
     fields: [
       { name: 'type', label: 'Loại câu hỏi', type: 'select', options: [['mc', 'Trắc nghiệm (chọn A/B/C/D)'], ['tf', 'Đúng / Sai (mỗi ý chọn Đ hoặc S)'], ['text', 'Tự luận (gõ câu trả lời / chụp ảnh)']], full: true },
-      { name: 'text', label: 'Nội dung câu hỏi', type: 'textarea', rows: 3, required: true, full: true, math: true, hint: 'Viết công thức trong cặp dấu đô-la, ví dụ $x^2-5x+6=0$ hoặc $\\frac{a}{b}$. Bấm nút bên dưới để chèn nhanh.' },
-      ...LETTERS.map((l, i) => ({ name: 'o' + i, label: 'Phương án ' + l, showIf: ['type', 'mc'], hint: i === 0 ? 'Có thể gõ công thức trong cặp dấu đô-la, như câu hỏi' : undefined })),
+      { name: 'text', label: '1) Nội dung câu hỏi', type: 'textarea', rows: 3, required: true, full: true, math: true, hint: 'Viết công thức trong cặp dấu đô-la, ví dụ $x^2-5x+6=0$ hoặc $\\frac{a}{b}$. Bấm nút bên dưới để chèn nhanh.' },
+      ...(questionImageList(question).length ? [{ name: 'keep', label: 'Ảnh minh họa hiện có (bỏ chọn để xóa)', type: 'checkboxes', options: questionImageList(question).map((_, i) => [String(i), `Ảnh ${i + 1}`]), full: true }] : []),
+      { name: 'newImages', label: `2) Ảnh minh họa (không bắt buộc, tối đa ${MAX_QUESTION_IMAGES} ảnh)`, type: 'file', accept: 'image/*', multiple: true, full: true },
+      ...LETTERS.map((l, i) => ({ name: 'o' + i, label: (i === 0 ? '3) Đáp án: ' : '') + 'Phương án ' + l, showIf: ['type', 'mc'], hint: i === 0 ? 'Có thể gõ công thức trong cặp dấu đô-la, như câu hỏi' : undefined })),
       { name: 'answer', label: 'Đáp án đúng', type: 'select', options: LETTERS.map((l, i) => [String(i), l]), showIf: ['type', 'mc'] },
       ...tfFields,
+      { name: 'solution', label: '4) Lời giải / hướng dẫn chấm (không bắt buộc, học sinh không nhìn thấy)', type: 'textarea', rows: 3, full: true, math: true },
     ],
     onSubmit: async (d) => {
-      const base = { id: question?.id ?? newId(), type: d.type, text: d.text };
+      const { newImages = [], keep = [] } = d;
+      const kept = questionImageList(question).filter((_, i) => keep.includes(String(i)));
+      if (kept.length + newImages.length > MAX_QUESTION_IMAGES) throw new Error(`Mỗi câu tối đa ${MAX_QUESTION_IMAGES} ảnh minh họa.`);
+      const images = [...kept, ...(await uploadTaskImages(newImages))];
+      const base = { id: question?.id ?? newId(), type: d.type, text: d.text, ...(images.length ? { images } : {}), ...(d.solution ? { solution: d.solution } : {}) };
       let next = base;
       if (d.type === 'mc') {
         const options = [d.o0, d.o1, d.o2, d.o3];
@@ -128,20 +137,35 @@ export async function examsPage(view, { refresh }) {
   });
 }
 
-export async function examDetailPage(view, { params, refresh }) {
+export async function examDetailPage(view, { params, refresh, onCleanup }) {
   const exam = await db.get('exams', params.id);
   if (!exam) { view.innerHTML = String(empty('Không tìm thấy bài kiểm tra.')); return; }
   const [classes, students, results] = await Promise.all(['classes', 'students', 'examResults'].map((n) => db.list(n)));
   view.innerHTML = String(html`
     <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
-    <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút</div></section>
+    <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút${isCloud ? ` · học sinh được vào tối đa ${exam.maxEntries ?? 3} lần` : ''}</div></section>
     <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
-      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span></span>
+      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}${questionImages(q)}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span>${q.solution ? html`<span class="muted"><br><b>Lời giải:</b> ${q.solution}</span>` : ''}</span>
         <span class="actions"><button class="btn sm" data-action="editQ" data-id="${q.id}">Sửa</button><button class="btn sm danger" data-action="delQ" data-id="${q.id}">Xóa</button></span></li>`)}</ul>` : empty('Chưa có câu hỏi. Bạn vẫn có thể nhập điểm bài thi giấy bên dưới.')}
       <div class="form-actions"><button class="btn" data-action="importQ">Dán đề LaTeX</button><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
     </section>
+    ${isCloud && results.some((r) => r.examId === exam.id && r.startedAt) ? html`<section class="card"><h2>Giám sát làm bài</h2>
+      <p class="muted">Số lần vào bài và các lần học sinh rời khỏi bài thi. "Cho vào lại" trừ đi 1 lần đã dùng để học sinh hết lượt có thể vào tiếp.</p>
+      ${table(['Học sinh', 'Vào', 'Trạng thái', 'Ghi nhận', ''], results.filter((r) => r.examId === exam.id && r.startedAt).map((r) => {
+        const st = students.find((x) => x.id === r.studentId);
+        return html`<tr><td>${st?.name ?? '?'}</td><td>${r.entries}/${exam.maxEntries ?? 3}</td><td>${r.submittedAt ? 'Đã nộp' : 'Đang làm / chưa nộp'}</td>
+          <td>${(r.violations ?? []).length ? violationItems(r.violations) : html`<span class="muted">Không có</span>`}</td>
+          <td>${!r.submittedAt && r.entries >= (exam.maxEntries ?? 3) ? html`<button class="btn sm" data-action="regrant" data-id="${r.id}">Cho vào lại</button>` : ''}</td></tr>`;
+      }), '')}</section>` : ''}
     <section class="card"><h2>Bảng điểm (thang 10)</h2>${scoreSheet(students.filter((s) => s.classId === exam.classId), results.filter((r) => r.examId === exam.id), 10, (sid) => `#/exams/${exam.id}/review/${sid}`)}</section>`);
+  loadPhotos(view, onCleanup);
   bindActions(view, {
+    regrant: async (id) => {
+      const r = results.find((x) => x.id === id);
+      await db.update('examResults', id, { entries: Math.max(0, r.entries - 1) });
+      toast('Đã cho học sinh vào lại thêm 1 lần.');
+      refresh();
+    },
     edit: () => editExam(exam, refresh),
     toggleOpen: async () => {
       if (!exam.isOpen && !exam.questions.length) throw new Error('Hãy thêm câu hỏi trước khi mở.');
@@ -214,8 +238,9 @@ export async function takeExamPage(view, { params, onCleanup }) {
       view.querySelector('#student').disabled = true;
       paper.innerHTML = String(html`<section class="card"><div class="timer" id="timer"></div>
         ${exam.questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
-          ${answerInputs(q, i, { rows: 4 })}</fieldset>`)}
+          ${questionImages(q)}${answerInputs(q, i, { rows: 4 })}</fieldset>`)}
         <div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
+      loadPhotos(paper, onCleanup);
       deadline = Date.now() + exam.duration * 60000;
       tick();
       timer = setInterval(tick, 500);
@@ -238,10 +263,11 @@ export async function examReviewPage(view, { params, refresh, onCleanup }) {
       <p class="muted">Nộp lúc ${new Date(r.submittedAt).toLocaleString('vi-VN')}${r.late ? ' · NỘP TRỄ GIỜ' : ''}</p>
       ${questions.map((q, i) => {
         const a = r.answers?.[q.id];
-        return html`<div class="question"><b class="prose">Câu ${i + 1}. ${q.text}</b>
-          ${reviewAnswer(q, a)}</div>`;
+        return html`<div class="question"><b class="prose">Câu ${i + 1}. ${q.text}</b>${questionImages(q)}
+          ${reviewAnswer(q, a)}${q.solution ? html`<div class="muted prose"><b>Lời giải:</b> ${q.solution}</div>` : ''}</div>`;
       })}
       ${photoSlots(r.photos)}</section>
+    ${(r.violations ?? []).length ? html`<section class="card"><h2>Ghi nhận giám sát (${r.violations.length})</h2><p class="muted">Đã vào ${r.entries}/${exam.maxEntries ?? 3} lần.</p>${violationItems(r.violations)}</section>` : ''}
     ${reviewForm(r, 10)}`);
   loadPhotos(view, onCleanup);
   bindReview(view, 'examResults', r.id, 10, refresh);

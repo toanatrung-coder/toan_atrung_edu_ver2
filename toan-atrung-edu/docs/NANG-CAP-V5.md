@@ -37,3 +37,17 @@ Xem `docs/NHAC-HAN-NOP-BAI.md`. Cần chạy lại `supabase/schema.sql` (thêm 
 
 ## v5.5 – Nộp tối đa 15 ảnh
 Học sinh nộp bài tập/bài kiểm tra tối đa **15 ảnh** một lượt (trước là 6); ảnh tải song song 3 ảnh một lúc, nút hiện tiến độ "Đang tải ảnh 3/15…". Cần chạy lại `supabase/schema.sql` (đổi giới hạn trong máy chủ).
+
+
+## v5.6 – Khay ảnh, giám sát thi, ảnh minh họa câu hỏi
+Cần chạy lại `supabase/schema.sql` (thêm cột và hàm, không mất dữ liệu).
+
+1. **Khay ảnh bài làm (học sinh).** Ảnh chụp/chọn hiện thành một hàng ngang có số thứ tự; bấm **×** ở góc ảnh để xóa, bấm ô **+** để thêm tiếp (tối đa 15 ảnh). Ảnh chỉ được tải lên khi bấm Nộp bài nên xóa ở khay là xóa hẳn. Dùng cho cả bài tập và bài kiểm tra.
+2. **Giám sát bài kiểm tra.**
+   - Bấm "Làm bài" → web vào **toàn màn hình**, ẩn menu; **đồng hồ đếm ngược cố định ở góc trên bên trái** (đỏ khi còn dưới 1 phút).
+   - Mỗi lần học sinh thoát toàn màn hình, chuyển tab hoặc mở ứng dụng khác: hiện màn chắn "đã ghi lại và báo cho giáo viên", máy chủ lưu thời điểm, lý do và số giây vắng mặt. Đồng hồ vẫn chạy.
+   - **Số lần vào bài** do giáo viên đặt trong "Sửa thông tin" của bài kiểm tra (mặc định 3). Mỗi lần mở lại bài (tải lại trang, "Làm tiếp") tính 1 lần vào và được ghi là "Vào lại bài". Hết lượt thì học sinh không vào được nữa; giáo viên bấm **Cho vào lại** ở mục "Giám sát làm bài" của bài kiểm tra.
+   - Giáo viên được phân công lớp và quản trị thấy mục **Cảnh báo thi** (có số đỏ ở menu, tự kiểm tra mỗi 30 giây khi đang mở web). Chi tiết cũng hiện ở trang bài làm của học sinh.
+   - Khi chọn ảnh bằng máy ảnh/thư viện trong lúc thi, web tạm bỏ qua việc mất tiêu điểm (tối đa 2 phút) để không bị tính nhầm.
+   - Giới hạn: web chỉ **phát hiện** học sinh rời bài thi, không thể ngăn việc dùng thêm thiết bị khác. iPhone/iPad (Safari) không hỗ trợ toàn màn hình cho trang web nên chỉ ghi nhận chuyển tab/ứng dụng.
+3. **Soạn câu hỏi.** Mỗi câu gồm: 1) nội dung, 2) ảnh minh họa (tối đa 3 ảnh, không bắt buộc), 3) đáp án (A/B/C/D hoặc Đ/S từng ý), 4) lời giải/hướng dẫn chấm (không bắt buộc, học sinh không thấy). Ảnh hiện cho học sinh khi làm bài và cho giáo viên khi xem đề/bài làm.

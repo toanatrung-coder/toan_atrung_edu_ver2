@@ -2,10 +2,17 @@
 // Dùng chung cho học sinh làm bài và giáo viên làm thử.
 import { html } from '../core/html.js';
 import { isEssay, isTf, tfRight } from '../domain/grading.js';
+import { photoSlots } from './photos.js';
 
 export const LETTERS = ['A', 'B', 'C', 'D'];
 export const STATEMENT_LETTERS = ['a', 'b', 'c', 'd'];
 export const TYPE_LABEL = { mc: 'Trắc nghiệm', tf: 'Đúng/Sai', text: 'Tự luận' };
+
+export const MAX_QUESTION_IMAGES = 3;
+const IMAGE_OK = /^(task\/[A-Za-z0-9-]+\.jpg|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
+export const questionImageList = (q) => (Array.isArray(q?.images) ? q.images.filter((v) => typeof v === 'string' && IMAGE_OK.test(v)).slice(0, MAX_QUESTION_IMAGES) : []);
+// Ảnh minh họa của câu hỏi (nếu có). Sau khi vẽ ra, gọi loadPhotos(root, onCleanup) để tải ảnh trong kho riêng tư.
+export const questionImages = (q) => { const list = questionImageList(q); return list.length ? html`<div class="q-images">${photoSlots(list)}</div>` : ''; };
 
 export function answerInputs(q, i, { rows = 5, maxlength = 5000 } = {}) {
   if (isEssay(q)) return html`<textarea name="q-${q.id}" rows="${rows}" maxlength="${maxlength}" aria-label="Câu trả lời câu ${i + 1}"></textarea>`;

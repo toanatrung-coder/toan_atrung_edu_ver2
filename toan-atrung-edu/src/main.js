@@ -2,7 +2,8 @@ import { html } from './core/html.js';
 import { matchRoute } from './core/router.js';
 import { db, client, isCloud } from './data/db.js';
 import { DB_KEY } from './data/storageAdapter.js';
-import { closeModals, empty } from './ui/components.js';
+import { closeModals, empty, toast } from './ui/components.js';
+import { alertCount } from './features/examAlerts.js';
 import { routes as teacherRoutes } from './routes.js';
 import { studentRoutes } from './student/pages.js';
 import { currentRole, showLogin } from './auth.js';
@@ -16,15 +17,18 @@ let role = isCloud ? null : 'teacher';
 const localRoutes = teacherRoutes.filter((r) => !r.cloudOnly);
 let routes = localRoutes;
 let cleanups = [];
+let lastAlerts = 0;
 let renderId = 0;
 
 const runCleanups = () => { cleanups.forEach((fn) => fn()); cleanups = []; };
 
 async function drawNav(activePath) {
   const unread = role === 'teacher' ? (await db.list('notifications')).filter((n) => !n.read && canEditNotification(n)).length : 0;
+  const alerts = role === 'teacher' && isCloud ? await alertCount() : 0;
+  lastAlerts = alerts;
   const section = activePath.split('/')[0];
   nav.innerHTML = String(html`${routes.filter((r) => r.nav).map((r) => html`
-    <a href="#/${r.path}" ${r.path === section ? html`aria-current="page"` : ''}><span class="nav-icon">${r.nav}</span>${r.title}${r.path === 'notifications' && unread ? html`<span class="nav-count">${unread}</span>` : ''}</a>`)}`);
+    <a href="#/${r.path}" ${r.path === section ? html`aria-current="page"` : ''}><span class="nav-icon">${r.nav}</span>${r.title}${r.path === 'notifications' && unread ? html`<span class="nav-count">${unread}</span>` : ''}${r.path === 'exam-alerts' && alerts ? html`<span class="nav-count">${alerts}</span>` : ''}</a>`)}`);
 }
 
 async function render({ keepScroll = false } = {}) {
@@ -57,6 +61,14 @@ async function render({ keepScroll = false } = {}) {
 }
 
 startMath();
+
+// Giáo viên đang mở web: cứ 30 giây kiểm tra cảnh báo thi mới và nhắc ngay khi có thêm.
+setInterval(async () => {
+  if (role !== 'teacher' || !isCloud || document.hidden) return;
+  const n = await alertCount();
+  if (n > lastAlerts) toast(`Có ${n} cảnh báo học sinh rời khỏi bài thi. Mở mục "Cảnh báo thi" để xem.`, 'error');
+  if (n !== lastAlerts) { lastAlerts = n; drawNav((location.hash.replace(/^#\/?/, '') || '').split('/')[0]).catch(() => {}); }
+}, 30000);
 
 async function start() {
   if (isCloud) {
