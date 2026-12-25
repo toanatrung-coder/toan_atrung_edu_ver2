@@ -11,6 +11,7 @@ import { notificationsPage } from './features/notifications.js';
 import { settingsPage } from './features/settings.js';
 import { attendancePage } from './features/attendance.js';
 import { tuitionPage } from './features/tuition.js';
+import { examEditorPage } from './features/examEditor.js';
 import { examAlertsPage } from './features/examAlerts.js';
 
 // Thêm trang mới: viết file trong features/ rồi khai báo ở đây. `nav` = hiện trên sidebar.
@@ -33,6 +34,7 @@ export const routes = [
   { path: 'assignments/:id/review/:studentId', title: 'Bài nộp', page: assignmentReviewPage },
   { path: 'exams', title: 'Kiểm tra', page: examsPage, nav: '📝' },
   { path: 'exams/:id', title: 'Quản lý bài kiểm tra', page: examDetailPage },
+  { path: 'exams/:id/edit', title: 'Soạn đề', page: examEditorPage },
   { path: 'exams/:id/take', title: 'Làm bài kiểm tra', page: takeExamPage },
   { path: 'exams/:id/review/:studentId', title: 'Bài làm', page: examReviewPage },
   { path: 'exam-alerts', title: 'Cảnh báo thi', page: examAlertsPage, nav: '🚨', cloudOnly: true },

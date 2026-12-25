@@ -6,7 +6,7 @@ import { newId } from '../data/storageAdapter.js';
 import { removeExam } from '../domain/relations.js';
 import { gradeExam } from '../domain/grading.js';
 import { parseLatexExam, parseStructuredExam } from '../domain/latexImport.js';
-import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer, questionImages, questionImageList, MAX_QUESTION_IMAGES } from '../ui/examPaper.js';
+import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer, questionImages, questionTitle, questionImageList, MAX_QUESTION_IMAGES } from '../ui/examPaper.js';
 import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
 import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
 import { classOptions, classMap, requireClasses } from './shared.js';
@@ -62,11 +62,11 @@ function importLatex(exam, refresh) {
   });
 }
 
-function editQuestion(exam, question, refresh) {
+export function editQuestion(exam, question, refresh) {
   const values = question
-    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0), solution: question.solution ?? '', keep: questionImageList(question).map((_, i) => String(i)),
+    ? { type: question.type ?? 'mc', text: question.text, answer: String(question.answer ?? 0), solution: question.solution ?? '', points: question.points ?? '', keep: questionImageList(question).map((_, i) => String(i)),
         ...Object.fromEntries((question.options ?? []).map((o, i) => ['o' + i, o])),
-        ...Object.fromEntries((question.statements ?? []).flatMap((st, i) => [['s' + i, st.text], ['a' + i, st.answer ? 'D' : 'S']])) }
+        ...Object.fromEntries((question.statements ?? []).flatMap((st, i) => [['s' + i, st.text], ['a' + i, st.answer === false ? 'S' : 'D']])) }
     : { type: 'mc', answer: '0', a0: 'D', a1: 'D', a2: 'D', a3: 'D' };
   const tfFields = STATEMENT_LETTERS.flatMap((l, i) => [
     { name: 's' + i, label: `Ý ${l})`, showIf: ['type', 'tf'], full: true, math: true, hint: i < 2 ? 'Ý này bắt buộc' : 'Bỏ trống nếu không dùng' },
@@ -83,6 +83,7 @@ function editQuestion(exam, question, refresh) {
       ...LETTERS.map((l, i) => ({ name: 'o' + i, label: (i === 0 ? '3) Đáp án: ' : '') + 'Phương án ' + l, showIf: ['type', 'mc'], hint: i === 0 ? 'Có thể gõ công thức trong cặp dấu đô-la, như câu hỏi' : undefined })),
       { name: 'answer', label: 'Đáp án đúng', type: 'select', options: LETTERS.map((l, i) => [String(i), l]), showIf: ['type', 'mc'] },
       ...tfFields,
+      { name: 'points', label: 'Điểm của câu này (không bắt buộc; dùng nút Chia điểm ở trang Soạn đề để chia nhanh)', type: 'number', min: 0, step: 'any', full: true },
       { name: 'solution', label: '4) Lời giải / hướng dẫn chấm (không bắt buộc, học sinh không nhìn thấy)', type: 'textarea', rows: 3, full: true, math: true },
     ],
     onSubmit: async (d) => {
@@ -90,7 +91,7 @@ function editQuestion(exam, question, refresh) {
       const kept = questionImageList(question).filter((_, i) => keep.includes(String(i)));
       if (kept.length + newImages.length > MAX_QUESTION_IMAGES) throw new Error(`Mỗi câu tối đa ${MAX_QUESTION_IMAGES} ảnh minh họa.`);
       const images = [...kept, ...(await uploadTaskImages(newImages))];
-      const base = { id: question?.id ?? newId(), type: d.type, text: d.text, ...(images.length ? { images } : {}), ...(d.solution ? { solution: d.solution } : {}) };
+      const base = { id: question?.id ?? newId(), type: d.type, text: d.text, ...(images.length ? { images } : {}), ...(d.solution ? { solution: d.solution } : {}), ...(d.points > 0 ? { points: d.points } : {}) };
       let next = base;
       if (d.type === 'mc') {
         const options = [d.o0, d.o1, d.o2, d.o3];
@@ -147,7 +148,7 @@ export async function examDetailPage(view, { params, refresh, onCleanup }) {
   if (!exam) { view.innerHTML = String(empty('Không tìm thấy bài kiểm tra.')); return; }
   const [classes, students, results] = await Promise.all(['classes', 'students', 'examResults'].map((n) => db.list(n)));
   view.innerHTML = String(html`
-    <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
+    <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><a class="btn primary" href="#/exams/${exam.id}/edit">Soạn đề (xem + LaTeX)</a><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
     <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút${isCloud ? ` · học sinh được vào tối đa ${exam.maxEntries ?? 3} lần` : ''}</div></section>
     <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
       ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}${questionImages(q)}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span>${q.needsKey ? html` <span class="badge warn">Chưa đặt đáp án</span>` : ''}${q.solution ? html`<span class="muted"><br><b>Lời giải:</b> ${q.solution}</span>` : ''}</span>
@@ -244,7 +245,7 @@ export async function takeExamPage(view, { params, onCleanup }) {
       button.disabled = true;
       view.querySelector('#student').disabled = true;
       paper.innerHTML = String(html`<section class="card"><div class="timer" id="timer"></div>
-        ${exam.questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
+        ${exam.questions.map((q, i) => html`<fieldset class="question"><legend class="prose">${questionTitle(q, i)} ${q.text}</legend>
           ${questionImages(q)}${answerInputs(q, i, { rows: 4 })}</fieldset>`)}
         <div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       loadPhotos(paper, onCleanup);

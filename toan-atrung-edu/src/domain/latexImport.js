@@ -98,7 +98,7 @@ function topLists(text) {
   return out;
 }
 
-// Tách các \item ở mức ngoài cùng của nội dung một danh sách.
+// Tách các \item ở mức ngoài cùng; trả về { raw, label } (label = chữ trong \item[...], dùng cho đáp án Đ/S).
 function topItems(content) {
   const body = content.replace(/^\s*\[[^\]]*\]/, '');
   const cuts = [];
@@ -108,7 +108,12 @@ function topItems(content) {
     else if (m[2]) depth -= 1;
     else if (depth === 0) cuts.push({ at: m.index, after: m.index + m[0].length });
   }
-  return cuts.map((c, i) => body.slice(c.after, i + 1 < cuts.length ? cuts[i + 1].at : body.length).replace(/^\s*\[[^\]]*\]/, ''));
+  return cuts.map((c, i) => {
+    let raw = body.slice(c.after, i + 1 < cuts.length ? cuts[i + 1].at : body.length);
+    const opt = /^\s*\[([^\]]*)\]/.exec(raw);
+    if (opt) raw = raw.slice(opt[0].length);
+    return { raw, label: opt ? opt[1].trim() : '' };
+  });
 }
 
 // Đọc n cặp {...} liên tiếp bắt đầu từ vị trí from (cho \choice{A}{B}{C}{D}).
@@ -134,11 +139,23 @@ const toMathDollars = (s) => s.replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => `$$${m.t
 const tidy = (s) => cleanText(toMathDollars(s)).replace(/\\dotfill\b/g, '').split(/\n\s*\n/).map((p) => p.replace(/[ \t]*\n[ \t]*/g, ' ').trim()).filter(Boolean).join('\n');
 const tidyLine = (s) => tidy(s).replace(/\s*\n\s*/g, ' ').trim();
 
-// "Đáp án: B" ở cuối câu -> tách ra khỏi nội dung.
-function takeKey(text) {
-  const m = /(?:^|\n)\s*(?:\\textbf\{)?\s*(?:Đáp án|ĐÁP ÁN|Lời giải)\s*:?\s*\}?\s*:?\s*([^\n]+)\s*$/.exec(text);
-  return m ? { text: text.slice(0, m.index).trim(), key: m[1].trim() } : { text: text.trim(), key: '' };
+// Các dòng cuối câu: "Đáp án: B", "Điểm: 0,5", "Lời giải: ..." (trước khi làm sạch, nên đọc trên văn bản gốc).
+const META = /^\s*(?:\\textbf\{)?\s*(Đáp án|ĐÁP ÁN|Điểm|ĐIỂM|Lời giải|LỜI GIẢI)\s*:?\s*\}?\s*:?\s*(.*?)\s*$/;
+function takeMeta(rawText) {
+  const lines = rawText.replace(/\r/g, '').split('\n');
+  const meta = {};
+  for (;;) {
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const m = lines.length ? META.exec(lines[lines.length - 1]) : null;
+    if (!m) break;
+    const key = m[1].toLowerCase().replace('đáp án', 'key').replace('điểm', 'points').replace('lời giải', 'solution');
+    meta[key] = tidyLine(m[2]);
+    lines.pop();
+  }
+  return { raw: lines.join('\n'), meta };
 }
+
+const toPoints = (v) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : undefined; };
 
 function kindOf(title) {
   const t = title.toLowerCase();
@@ -148,46 +165,62 @@ function kindOf(title) {
   if (t.includes('trắc nghiệm')) return 'mc';
   return '';
 }
+const stmtAnswer = (label) => (/^(Đ|D|đ|d|đúng)$/.test(label) ? true : /^(S|s|sai)$/.test(label) ? false : null);
 
-function parseItem(raw, kind, newId, warnings, where) {
-  const id = newId();
+function parseItem(rawItem, kind, ctx, where) {
+  const { newId, warnings, keepIds } = ctx;
+  const { raw: rawNoMeta, meta } = takeMeta(rawItem);
+  const marker = /^\s*%\s*id=([A-Za-z0-9_-]+)/.exec(rawNoMeta);
+  const id = keepIds && marker ? marker[1] : newId();
+  const raw = rawNoMeta;
+  const points = toPoints(meta.points);
+  const extra = { ...(points ? { points } : {}) };
   const lists = topLists(raw);
   const choice = /\\choice\b/.exec(raw);
   if (choice && (kind === 'mc' || !kind)) {
     const g = braceGroups(raw, choice.index + choice[0].length, 4);
     if (g) {
-      const { text, key } = takeKey(tidy(raw.slice(0, choice.index) + raw.slice(g.end)));
-      const letter = /^[ABCD]$/i.test(key.replace(/[.\s]/g, '')) ? 'ABCD'.indexOf(key.replace(/[.\s]/g, '').toUpperCase()) : -1;
-      return { id, type: 'mc', text: tidy(raw.slice(0, choice.index)) ? takeKey(tidy(raw.slice(0, choice.index))).text : text, options: g.groups.map(tidyLine),
-        answer: letter >= 0 ? letter : 0, ...(letter < 0 ? { needsKey: true } : {}) };
+      const letter = 'ABCD'.indexOf(String(meta.key ?? '').replace(/[.\s]/g, '').toUpperCase());
+      const one = /^[ABCD]$/i.test(String(meta.key ?? '').replace(/[.\s]/g, ''));
+      return { id, type: 'mc', text: tidy(raw.slice(0, choice.index)), options: g.groups.map(tidyLine), answer: one ? letter : 0,
+        ...(meta.solution ? { solution: meta.solution } : {}), ...extra, ...(one ? {} : { needsKey: true }) };
     }
     warnings.push(`${where}: không đọc được 4 phương án của \\choice, đã nhập thành câu tự luận.`);
   }
   if (kind === 'mc' && lists.length) {
-    const opts = topItems(lists[0].content).map(tidyLine);
-    if (opts.length === 4) return { id, type: 'mc', text: tidy(raw.slice(0, lists[0].before)), options: opts, answer: 0, needsKey: true };
+    const opts = topItems(lists[0].content).map((it) => tidyLine(it.raw));
+    if (opts.length === 4) {
+      const one = /^[ABCD]$/i.test(String(meta.key ?? '').replace(/[.\s]/g, ''));
+      return { id, type: 'mc', text: tidy(raw.slice(0, lists[0].before)), options: opts, answer: one ? 'ABCD'.indexOf(meta.key.replace(/[.\s]/g, '').toUpperCase()) : 0,
+        ...(meta.solution ? { solution: meta.solution } : {}), ...extra, ...(one ? {} : { needsKey: true }) };
+    }
   }
   if (kind === 'tf' && lists.length) {
-    let st = topItems(lists[0].content).map(tidyLine).filter(Boolean);
+    let st = topItems(lists[0].content).map((it) => ({ text: tidyLine(it.raw), answer: stmtAnswer(it.label) })).filter((x) => x.text);
     if (st.length > 4) { warnings.push(`${where}: có ${st.length} ý, web chỉ nhận tối đa 4 ý đúng/sai nên đã bỏ các ý từ ý thứ 5.`); st = st.slice(0, 4); }
-    if (st.length >= 2) return { id, type: 'tf', text: tidy(raw.slice(0, lists[0].before)), statements: st.map((text) => ({ text, answer: true })), needsKey: true };
+    if (st.length >= 2) {
+      return { id, type: 'tf', text: tidy(raw.slice(0, lists[0].before)), statements: st, ...(meta.solution ? { solution: meta.solution } : {}), ...extra,
+        ...(st.some((x) => x.answer === null) ? { needsKey: true } : {}) };
+    }
     warnings.push(`${where}: câu đúng/sai cần ít nhất 2 ý, đã nhập thành câu tự luận.`);
   }
   // trả lời ngắn / tự luận: giữ cả các ý a), b), c) nếu có
   let text;
   if (lists.length) {
-    const items = topItems(lists[0].content).map(tidyLine).filter(Boolean);
+    const items = topItems(lists[0].content).map((it) => tidyLine(it.raw)).filter(Boolean);
     text = [tidy(raw.slice(0, lists[0].before)), ...items.map((it, i) => `${label(i)}) ${it}`), tidy(raw.slice(lists[0].end))].filter(Boolean).join('\n');
   } else text = tidy(raw);
-  text = text.replace(/^\s*Trả lời\s*:\s*$/gim, '').replace(/\n+Trả lời\s*:\s*$/i, '').trim();
-  const { text: body, key } = takeKey(text);
-  return { id, type: 'text', text: body, ...(key ? { solution: key } : {}) };
+  text = text.replace(/^\s*%.*$/gm, '').replace(/^\s*Trả lời\s*:\s*$/gim, '').replace(/\n+Trả lời\s*:\s*$/i, '').trim();
+  const solution = [meta.key, meta.solution].filter(Boolean).join(' — ');
+  return { id, type: 'text', ...(kind === 'short' ? { short: true } : {}), text, ...(solution ? { solution } : {}), ...extra };
 }
 
-export function parseStructuredExam(source, { newId = () => crypto.randomUUID() } = {}) {
+// keepIds: đọc lại mã câu hỏi từ dòng "%id=..." (dùng cho trang Soạn đề); nhập đề từ nguồn ngoài thì để false.
+export function parseStructuredExam(source, { newId = () => crypto.randomUUID(), keepIds = false } = {}) {
   const warnings = [];
+  const ctx = { newId, warnings, keepIds };
   const doc = /\\begin\{document\}([\s\S]*?)(?:\\end\{document\}|$)/.exec(source);
-  const body = (doc ? doc[1] : source).replace(/^\s*%.*$/gm, '');
+  const body = doc ? doc[1] : source;
   const heads = [...body.matchAll(/\\(?:section|subsection)\*?\{([^}]*)\}/g)];
   const parts = heads.length
     ? heads.map((h, i) => ({ title: tidyLine(h[1]), text: body.slice(h.index + h[0].length, i + 1 < heads.length ? heads[i + 1].index : body.length) }))
@@ -195,11 +228,10 @@ export function parseStructuredExam(source, { newId = () => crypto.randomUUID() 
   const questions = [];
   for (const part of parts) {
     const kind = kindOf(part.title);
-    const lists = topLists(part.text);
-    for (const list of lists) {
-      topItems(list.content).forEach((raw, i) => {
-        if (!tidy(raw)) return;
-        questions.push(parseItem(raw, kind, newId, warnings, `${part.title ? part.title + ', ' : ''}câu ${i + 1}`));
+    for (const list of topLists(part.text)) {
+      topItems(list.content).forEach((it, i) => {
+        if (!tidy(it.raw.replace(/^\s*%.*$/gm, ''))) return;
+        questions.push(parseItem(it.raw, kind, ctx, `${part.title ? part.title + ', ' : ''}câu ${i + 1}`));
       });
     }
   }

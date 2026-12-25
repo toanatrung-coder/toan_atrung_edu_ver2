@@ -1,5 +1,6 @@
 import { html } from '../core/html.js';
 import { renderMath, MATH_SNIPPETS } from './math.js';
+import { richText, FORMAT_SNIPPETS } from './richtext.js';
 
 export const badge = (text, tone = '') => html`<span class="badge ${tone}">${text}</span>`;
 export const empty = (text) => html`<div class="empty">${text}</div>`;
@@ -76,12 +77,14 @@ function control(f, value) {
 // math: true thêm thanh chèn công thức và khung xem trước.
 export function formModal({ title, fields, values = {}, submitLabel = 'Lưu', onSubmit }) {
   const mathTools = html`<span class="math-tools" data-no-math>${MATH_SNIPPETS.map(([label, code]) => html`<button type="button" class="chip" data-snippet="${code}" title="${code}">${label}</button>`)}</span><span class="math-preview" data-preview hidden></span>`;
+  const formatTools = html`<span class="math-tools" data-no-math>${FORMAT_SNIPPETS.map(([label, before, after]) => html`<button type="button" class="chip" data-before="${before}" data-after="${after}">${label}</button>`)}</span>`;
+  const richPreview = html`<span class="math-preview rich-preview prose" data-preview data-rich hidden></span>`;
   const dialog = openModal(title, html`
     <form novalidate>
       <div class="form-grid">${fields.map((f) => {
         const tag = f.type === 'checkboxes' ? 'div' : 'label';
         const show = f.showIf ? f.showIf.join('|') : '';
-        const inner = html`<span>${f.label}${f.required ? ' *' : ''}</span>${control(f, values[f.name])}${f.math ? mathTools : ''}${f.hint ? html`<small>${f.hint}</small>` : ''}`;
+        const inner = html`<span>${f.label}${f.required ? ' *' : ''}</span>${control(f, values[f.name])}${f.rich ? formatTools : ''}${f.rich ? html`<span class="math-tools" data-no-math>${MATH_SNIPPETS.map(([label, code]) => html`<button type="button" class="chip" data-snippet="${code}" title="${code}">${label}</button>`)}</span>${richPreview}` : f.math ? mathTools : ''}${f.hint ? html`<small>${f.hint}</small>` : ''}`;
         return tag === 'div' ? html`<div class="field ${f.full ? 'full' : ''}" data-show="${show}">${inner}</div>` : html`<label class="field ${f.full ? 'full' : ''}" data-show="${show}">${inner}</label>`;
       })}</div>
       <p class="form-error" role="alert"></p>
@@ -103,17 +106,21 @@ export function formModal({ title, fields, values = {}, submitLabel = 'Lưu', on
     const input = field.querySelector('textarea, input');
     if (!box || !input) return;
     box.hidden = !input.value.trim();
-    box.textContent = input.value;
+    if (box.hasAttribute('data-rich')) box.innerHTML = String(richText(input.value)); else box.textContent = input.value;
     renderMath(box);
   };
   form.addEventListener('input', (e) => { const field = e.target.closest('.field'); if (field) preview(field); });
   form.addEventListener('click', (e) => {
-    const button = e.target.closest('[data-snippet]');
+    const button = e.target.closest('[data-snippet], [data-before]');
     if (!button) return;
     const field = button.closest('.field');
     const input = field.querySelector('textarea, input');
     const at = input.selectionStart ?? input.value.length;
-    input.setRangeText(button.dataset.snippet, at, input.selectionEnd ?? at, 'end');
+    if (button.dataset.before !== undefined) {
+      const end = input.selectionEnd ?? at;
+      const chosen = input.value.slice(at, end) || 'nội dung';
+      input.setRangeText(button.dataset.before + chosen + button.dataset.after, at, end, 'end');
+    } else input.setRangeText(button.dataset.snippet, at, input.selectionEnd ?? at, 'end');
     input.focus();
     preview(field);
   });

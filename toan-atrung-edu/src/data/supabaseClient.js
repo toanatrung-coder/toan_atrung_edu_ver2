@@ -72,7 +72,7 @@ export function createClient({ url, key, storage, fetchFn = (...a) => fetch(...a
     },
     rest: (path, options) => authed('/rest/v1/' + path, options),
     rpc: (fn, args = {}) => authed('/rest/v1/rpc/' + fn, { method: 'POST', body: args }),
-    upload: (path, blob) => authed('/storage/v1/object/work/' + objectPath(path), { method: 'POST', body: blob }),
-    downloadPhoto: (path) => authed('/storage/v1/object/authenticated/work/' + objectPath(path), { raw: true }),
+    upload: (path, blob, bucket = 'work') => authed(`/storage/v1/object/${bucket}/` + objectPath(path), { method: 'POST', body: blob }),
+    downloadPhoto: (path, bucket = 'work') => authed(`/storage/v1/object/authenticated/${bucket}/` + objectPath(path), { raw: true }),
   };
 }

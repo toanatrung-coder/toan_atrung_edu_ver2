@@ -14,3 +14,6 @@ export const html = (strings, ...values) =>
   new SafeHtml(strings.reduce((out, s, i) => out + s + (i < values.length ? render(values[i]) : ''), ''));
 
 export const safeUrl = (url) => (/^https?:\/\//i.test(String(url).trim()) ? String(url).trim() : '');
+
+// Chỉ dùng cho chuỗi HTML do chính mã nguồn tạo ra sau khi đã escape (ví dụ richText).
+export const raw = (value) => new SafeHtml(String(value));

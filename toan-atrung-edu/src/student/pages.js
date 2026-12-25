@@ -9,7 +9,10 @@ import { roadmap, lessonPlayer, progressSummary } from '../ui/learning.js';
 import { uploadPhotos, photoSlots, loadPhotos, photoTray } from '../ui/photos.js';
 import { mountPushCard } from '../ui/push.js';
 import { createProctor } from '../ui/proctor.js';
-import { answerInputs, collectAnswers, restoreAnswers, questionImages } from '../ui/examPaper.js';
+import { assignmentPhase, canSubmit, dueLabel, formatDateTime } from '../domain/assignmentWindow.js';
+import { fileList, bindFiles } from '../ui/attachments.js';
+import { richText } from '../ui/richtext.js';
+import { answerInputs, collectAnswers, restoreAnswers, questionImages, questionTitle } from '../ui/examPaper.js';
 
 const home = () => client.rpc('student_home');
 const photoInput = html`<div class="field" id="photoTray"></div>`;
@@ -17,7 +20,9 @@ const photoInput = html`<div class="field" id="photoTray"></div>`;
 function assignmentState(a, sub) {
   if (sub?.score != null) return badge(`Điểm ${formatScore(sub.score)}/${a.maxScore}`, 'success');
   if (sub?.submittedAt) return badge('Đã nộp, chờ chấm', 'warning');
-  return a.dueDate < toISODate() ? badge('Quá hạn, chưa nộp', 'danger') : badge('Chưa nộp');
+  const phase = assignmentPhase(a);
+  if (phase === 'upcoming') return badge(`Mở lúc ${formatDateTime(a.startAt)}`, 'warning');
+  return phase === 'overdue' ? badge('Quá hạn, chưa nộp', 'danger') : badge('Chưa nộp');
 }
 function examState(e, r) {
   if (r?.score != null) return badge(`Điểm ${formatScore(r.score)}`, 'success');
@@ -25,7 +30,7 @@ function examState(e, r) {
   if (e.isOpen) return badge(r?.startedAt ? 'Đang làm dở' : 'Đang mở');
   return badge('Chưa mở', 'neutral');
 }
-const assignmentRows = (d, list) => list.map((a) => html`<tr><td><a href="#/assignments/${a.id}">${a.title}</a></td><td>${formatDate(a.dueDate)}</td><td>${assignmentState(a, d.submissions.find((s) => s.assignmentId === a.id))}</td></tr>`);
+const assignmentRows = (d, list) => list.map((a) => html`<tr><td><a href="#/assignments/${a.id}">${a.title}</a></td><td>${dueLabel(a)}</td><td>${assignmentState(a, d.submissions.find((s) => s.assignmentId === a.id))}</td></tr>`);
 const examAction = (e, r) => {
   const done = r?.submittedAt || r?.score != null;
   if (done) return html`<a class="btn sm" href="#/exams/${e.id}">Xem kết quả</a>`;
@@ -73,13 +78,15 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
   const graded = sub?.score != null;
   view.innerHTML = String(html`
     <div class="toolbar"><a class="btn" href="#/assignments">← Bài tập</a></div>
-    <section class="card"><h2>${a.title} ${assignmentState(a, sub)}</h2><div class="muted">Hạn nộp ${formatDate(a.dueDate)}</div><div class="prose">${a.description}</div>${photoSlots(a.images)}</section>
+    <section class="card"><h2>${a.title} ${assignmentState(a, sub)}</h2><div class="muted">${a.startAt ? `Mở nộp từ ${formatDateTime(a.startAt)} · ` : ''}Hạn nộp ${dueLabel(a)}</div><div class="prose">${richText(a.description)}</div>${photoSlots(a.images)}${fileList(a.files)}</section>
     ${sub?.note ? html`<section class="card"><h2>Nhận xét của thầy</h2><div class="prose">${sub.note}</div></section>` : ''}
     ${sub?.submittedAt ? html`<section class="card"><h2>Bài đã nộp</h2><div class="prose">${sub.answerText}</div>${photoSlots(sub.photos)}</section>` : ''}
-    ${graded ? '' : html`<section class="card"><h2>${sub?.submittedAt ? 'Nộp lại (thay bài cũ)' : 'Nộp bài'}</h2>
+    ${!graded && !canSubmit(a) ? html`<section class="card"><p class="muted">${assignmentPhase(a) === 'upcoming' ? `Bài tập chưa mở. Em nộp bài được từ ${formatDateTime(a.startAt)}.` : 'Đã hết hạn nộp bài, em không nộp thêm được. Hãy báo thầy cô nếu cần.'}</p></section>` : ''}
+    ${graded || !canSubmit(a) ? '' : html`<section class="card"><h2>${sub?.submittedAt ? 'Nộp lại (thay bài cũ)' : 'Nộp bài'}</h2>
       <label class="field">Gõ câu trả lời<textarea id="text" rows="8" maxlength="10000">${sub?.answerText ?? ''}</textarea></label>
       ${photoInput}<div class="form-actions"><button class="btn primary" data-action="send">Nộp bài</button></div></section>`}`);
   loadPhotos(view, onCleanup);
+  bindFiles(view, a.files ?? [], onCleanup);
   const tray = view.querySelector('#photoTray') ? photoTray(view.querySelector('#photoTray')) : null;
   if (tray) onCleanup(tray.destroy);
   bindActions(view, {
@@ -188,7 +195,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
       button.remove();
       questions = data.questions;
       paper.innerHTML = String(html`<section class="card"><div class="timer exam-clock" id="timer" aria-live="off"></div>
-        ${questions.map((q, i) => html`<fieldset class="question"><legend class="prose">Câu ${i + 1}. ${q.text}</legend>
+        ${questions.map((q, i) => html`<fieldset class="question"><legend class="prose">${questionTitle(q, i)} ${q.text}</legend>
           ${questionImages(q)}${answerInputs(q, i)}</fieldset>`)}
         ${photoInput}<div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       let draft = {};

@@ -46,10 +46,17 @@ export function questionPoints(q, answer) {
   return answer === q.answer ? 1 : 0;
 }
 
+// Điểm của câu (giáo viên chia điểm). Chưa chia điểm câu nào thì mọi câu bằng nhau.
+export const questionWeight = (q) => { const n = Number(q.points); return Number.isFinite(n) && n > 0 ? n : 0; };
+
 // Có câu tự luận thì score = null (chờ giáo viên chấm). Máy chủ áp dụng cùng quy tắc.
+// Đã chia điểm từng câu: score = 10 x (điểm đạt / tổng điểm các câu); chưa chia: các câu có giá trị bằng nhau.
 export function gradeExam(questions, answers) {
   const auto = questions.filter((q) => !isEssay(q));
   const correct = round2(auto.reduce((sum, q) => sum + questionPoints(q, answers[q.id]), 0));
   const full = questions.length && auto.length === questions.length;
-  return { correct, total: auto.length, score: full ? round2((correct / auto.length) * 10) : (questions.length ? null : 0) };
+  const wsum = questions.reduce((sum, q) => sum + questionWeight(q), 0);
+  const earned = auto.reduce((sum, q) => sum + questionWeight(q) * questionPoints(q, answers[q.id]), 0);
+  const score = !full ? (questions.length ? null : 0) : round2(wsum > 0 ? (earned / wsum) * 10 : (correct / auto.length) * 10);
+  return { correct, total: auto.length, score };
 }

@@ -211,3 +211,35 @@ body.exam-mode #paper { padding-top: 56px; }
 .badge.warn { background: #fff3cd; color: #7a5a00; }
 
 body.exam-mode .exam-hide { display: none !important; }
+
+/* Tệp đính kèm + nội dung định dạng */
+.files { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.files li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.files .file-name { flex: 1 1 200px; word-break: break-word; }
+.files .file-slot { flex: 1 1 100%; }
+.file-player { width: 100%; max-width: 560px; margin-top: 6px; }
+.prose p { margin: 0 0 8px; }
+.prose ul, .prose ol { margin: 0 0 8px 22px; padding: 0; }
+.prose h4 { margin: 8px 0 4px; }
+.rich-preview { display: block; margin-top: 6px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; }
+
+/* Trang Soạn đề chia đôi */
+.editor-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.editor-preview { max-height: calc(100vh - 150px); overflow: auto; }
+.editor-source { position: sticky; top: 70px; }
+.editor-source textarea { width: 100%; min-height: calc(100vh - 330px); font-family: ui-monospace, Consolas, monospace; font-size: 13px; line-height: 1.5; resize: vertical; box-sizing: border-box; }
+.editor-bar label.inline { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 1000px) { .editor-split { grid-template-columns: 1fr; } .editor-preview { max-height: none; } .editor-source { position: static; } .editor-source textarea { min-height: 360px; } }
+.qcard { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; background: var(--surface); }
+.qcard.flash { box-shadow: 0 0 0 3px #f9a825; }
+.qcard header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.qcard header .spacer { flex: 1; }
+.qcard .pts input { width: 5em; }
+.qcard .qtext { margin-bottom: 8px; }
+.opts { display: grid; gap: 6px; margin-top: 8px; }
+.opt { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--border); background: transparent; border-radius: 8px; padding: 8px 10px; cursor: pointer; font: inherit; color: inherit; }
+.opt:hover { background: rgba(0,0,0,.04); }
+.opt.correct { background: #e3f6e8; border-color: #2e9d57; }
+.opt.wrong { background: #fde7e7; border-color: #c62828; }
+.opt.mini { padding: 4px 12px; font-weight: 700; }
+.tf-set { display: inline-flex; gap: 6px; }

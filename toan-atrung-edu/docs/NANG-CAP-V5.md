@@ -58,3 +58,22 @@ Nút "Dán đề LaTeX" có thêm chế độ mặc định **Tự nhận dạng
 - Muốn ghi sẵn đáp án trắc nghiệm: thêm dòng `Đáp án: B` cuối câu. Với trả lời ngắn/tự luận, dòng `Đáp án: ...` hoặc `Lời giải: ...` thành phần lời giải (học sinh không thấy).
 - Câu đúng/sai có hơn 4 ý chỉ nhận 4 ý đầu (web báo lại).
 - Hình vẽ TikZ hoặc "hình bên" trong đề không tự chuyển được: hãy thêm ảnh minh họa bằng nút Sửa của câu đó.
+
+## v5.7 — Bài tập nâng cao & Soạn đề chia đôi màn hình
+
+**Việc đầu tiên: chạy lại `supabase/schema.sql` trong SQL Editor** (thêm cột cho bài tập, điểm từng câu, kho tệp đính kèm `attach`).
+
+### Bài tập
+- Tạo bài cho **nhiều lớp một lần** (mỗi lớp một bài riêng, chọn bằng ô tích khi tạo mới).
+- **Giờ mở bài và hạn nộp** (ngày + giờ); chọn cho phép hay không cho nộp muộn. Học sinh chưa tới giờ mở hoặc quá hạn (khi không cho nộp muộn) sẽ không nộp được — máy chủ cũng chặn, không chỉ giao diện.
+- **Lưu nháp / Xuất bản**: bài nháp chỉ giáo viên thấy; học sinh không thấy và không nhận nhắc hạn.
+- **Tệp đính kèm** (PDF, Word, Excel, PowerPoint, mp3/m4a/wav, mp4/webm, zip, txt): tối đa 5 tệp, mỗi tệp 25 MB. Audio/video phát ngay trong trang.
+- Nội dung có định dạng: in đậm, nghiêng, danh sách, tiêu đề, công thức `$...$`, có xem trước.
+- Gói Supabase miễn phí: Storage tổng 1 GB — tệp video nặng sẽ nhanh đầy. Tệp đính kèm đọc được bởi học sinh đã đăng nhập nếu biết đường dẫn (khó đoán, ngẫu nhiên).
+
+### Soạn đề
+- Trang **Soạn đề** (nút trong chi tiết bài kiểm tra): bên trái xem trước, bên phải mã LaTeX; sửa bên nào bên kia đổi theo.
+- Bấm trực tiếp vào đáp án đúng (A/B/C/D hoặc Đ/S) trên câu hỏi.
+- **Điểm từng câu** + nút **Chia điểm** (chia đều / theo loại / xóa). Có điểm thì điểm bài = 10 × điểm đạt / tổng điểm; không có thì chia đều như cũ. Đúng/sai tính theo tỉ lệ ý đúng.
+- Đến câu số…, ↑ ↓ đổi thứ tự, ⧉ nhân đôi, 🗑 xóa, 🖼 thêm ảnh/lời giải.
+- Tự giữ bản nháp trong trình duyệt nếu thoát giữa chừng và hỏi khôi phục.

@@ -170,6 +170,26 @@ do $$ begin
   end if;
 end $$;
 
+-- v5.7: bài tập có giờ mở/hạn nộp, nháp/xuất bản, tệp đính kèm (PDF, Word, Excel, audio, video...).
+create or replace function public.valid_task_files(p_files jsonb) returns boolean
+language sql immutable set search_path = '' as $$
+  select jsonb_typeof(p_files) = 'array' and jsonb_array_length(p_files) <= 5
+    and not exists (select 1 from jsonb_array_elements(p_files) v
+      where jsonb_typeof(v.value) <> 'object'
+         or coalesce(v.value ->> 'path', '') !~ '^a/[A-Za-z0-9-]+\.(pdf|docx?|xlsx?|pptx?|mp3|m4a|wav|mp4|webm|zip|txt)$'
+         or jsonb_typeof(v.value -> 'name') <> 'string' or length(v.value ->> 'name') > 150
+         or jsonb_typeof(v.value -> 'size') <> 'number')
+$$;
+alter table public.assignments add column if not exists status text not null default 'published';
+alter table public.assignments drop constraint if exists assignments_status_ok;
+alter table public.assignments add constraint assignments_status_ok check (status in ('draft', 'published'));
+alter table public.assignments add column if not exists "startAt" timestamptz;
+alter table public.assignments add column if not exists "dueAt" timestamptz;
+alter table public.assignments add column if not exists "allowLate" boolean not null default true;
+alter table public.assignments add column if not exists files jsonb not null default '[]';
+alter table public.assignments drop constraint if exists assignments_files_ok;
+alter table public.assignments add constraint assignments_files_ok check (public.valid_task_files(files));
+
 -- Chưa có quản trị: chọn giáo viên có tài khoản được tạo SỚM NHẤT.
 update public.teachers set role = 'admin'
  where not exists (select 1 from public.teachers where role = 'admin')
@@ -450,8 +470,8 @@ begin
     'lessons', (select coalesce(json_agg(to_jsonb(l) || jsonb_build_object('sections', public.public_sections(l.sections)) order by l.position, l.created_at, l.id), '[]') from public.lessons l where l.status = 'published' and l."classIds" ? cls.id),
     'progress', (select coalesce(json_agg(p), '[]') from public."lessonProgress" p where p."studentId" = me.id),
     'materials', (select coalesce(json_agg(m order by m.created_at desc), '[]') from public.materials m where m.grade = cls.grade and m.subject = cls.subject),
-    'assignments', (select coalesce(json_agg(a order by a."dueDate" desc), '[]') from public.assignments a where a."classId" = cls.id),
-    'submissions', (select coalesce(json_agg(s), '[]') from public.submissions s join public.assignments a on a.id = s."assignmentId" where s."studentId" = me.id and a."classId" = cls.id),
+    'assignments', (select coalesce(json_agg(a order by a."dueDate" desc), '[]') from public.assignments a where a."classId" = cls.id and a.status = 'published'),
+    'submissions', (select coalesce(json_agg(s), '[]') from public.submissions s join public.assignments a on a.id = s."assignmentId" where s."studentId" = me.id and a."classId" = cls.id and a.status = 'published'),
     -- KHÔNG trả về questions (có đáp án)
     'exams', (select coalesce(json_agg(json_build_object('id', e.id, 'title', e.title, 'date', e.date, 'duration', e.duration, 'isOpen', e."isOpen", 'maxEntries', e."maxEntries", 'questionCount', jsonb_array_length(e.questions)) order by e.date desc), '[]') from public.exams e where e."classId" = cls.id),
     'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt", 'entries', r.entries)), '[]') from public."examResults" r where r."studentId" = me.id),
@@ -473,10 +493,13 @@ end $$;
 
 create or replace function public.submit_assignment(p_id text, p_text text, p_photos jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.students;
+declare me public.students; a public.assignments%rowtype;
 begin
   me := public.require_student();
-  if not exists (select 1 from public.assignments where id = p_id and "classId" = me."classId") then raise exception 'Không tìm thấy bài tập.'; end if;
+  select * into a from public.assignments where id = p_id and "classId" = me."classId" and status = 'published';
+  if not found then raise exception 'Không tìm thấy bài tập.'; end if;
+  if a."startAt" is not null and now() < a."startAt" then raise exception 'Bài tập chưa mở, em chưa nộp được.'; end if;
+  if a."dueAt" is not null and now() > a."dueAt" and not a."allowLate" then raise exception 'Đã hết hạn nộp bài.'; end if;
   if exists (select 1 from public.submissions where "assignmentId" = p_id and "studentId" = me.id and score is not null) then
     raise exception 'Bài đã được chấm, không nộp lại được.';
   end if;
@@ -527,7 +550,7 @@ create or replace function public.submit_exam(p_id text, p_answers jsonb, p_phot
 language plpgsql security definer set search_path = '' as $$
 declare
   me public.students; ex public.exams%rowtype; r public."examResults"%rowtype;
-  v_total int; v_essay int; v_correct numeric; v_score numeric; v_late boolean;
+  v_total int; v_essay int; v_correct numeric; v_wsum numeric; v_wcorrect numeric; v_score numeric; v_late boolean;
 begin
   me := public.require_student();
   select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id for update;
@@ -536,17 +559,22 @@ begin
   select * into ex from public.exams where id = p_id;
   perform public.check_photos(p_photos, me.id);
   if jsonb_typeof(p_answers) <> 'object' or length(p_answers::text) > 60000 then raise exception 'Bài làm không hợp lệ.'; end if;
-  select count(*),
-         count(*) filter (where coalesce(q ->> 'type', 'mc') = 'text'),
-         coalesce(sum(case coalesce(q ->> 'type', 'mc')
-           when 'text' then 0
-           when 'tf' then public.tf_ratio(jsonb_array_length(coalesce(q -> 'statements', '[]')),
-             (select count(*)::int from jsonb_array_elements(coalesce(q -> 'statements', '[]')) with ordinality st(value, n)
-               where jsonb_typeof(p_answers -> (q ->> 'id')) = 'array' and (p_answers -> (q ->> 'id')) -> (st.n::int - 1) = st.value -> 'answer'))
-           else case when p_answers -> (q ->> 'id') = q -> 'answer' then 1 else 0 end end), 0)
-    into v_total, v_essay, v_correct from jsonb_array_elements(r.questions) q;
-  -- có câu tự luận thì chờ giáo viên chấm
-  v_score := case when v_essay = 0 and v_total > 0 then round(v_correct * 10.0 / v_total, 2) end;
+  -- ratio = phần trăm đúng của từng câu (0..1); w = điểm của câu (nếu giáo viên đã chia điểm)
+  select count(*), count(*) filter (where t = 'text'), coalesce(sum(ratio), 0), coalesce(sum(w), 0), coalesce(sum(w * ratio), 0)
+    into v_total, v_essay, v_correct, v_wsum, v_wcorrect
+  from (
+    select coalesce(q ->> 'type', 'mc') as t,
+      case when (q ->> 'points') ~ '^[0-9]+([.][0-9]+)?$' then (q ->> 'points')::numeric else 0 end as w,
+      case coalesce(q ->> 'type', 'mc')
+        when 'text' then 0
+        when 'tf' then public.tf_ratio(jsonb_array_length(coalesce(q -> 'statements', '[]')),
+          (select count(*)::int from jsonb_array_elements(coalesce(q -> 'statements', '[]')) with ordinality st(value, n)
+            where jsonb_typeof(p_answers -> (q ->> 'id')) = 'array' and (p_answers -> (q ->> 'id')) -> (st.n::int - 1) = st.value -> 'answer'))
+        else case when p_answers -> (q ->> 'id') = q -> 'answer' then 1 else 0 end end as ratio
+    from jsonb_array_elements(r.questions) q) x;
+  -- có câu tự luận thì chờ giáo viên chấm; đã chia điểm từng câu thì tính theo điểm, quy về thang 10
+  v_score := case when v_essay = 0 and v_total > 0
+    then round(case when v_wsum > 0 then v_wcorrect * 10.0 / v_wsum else v_correct * 10.0 / v_total end, 2) end;
   v_late := now() > r."startedAt" + make_interval(mins => ex.duration, secs => 60);
   update public."examResults" set answers = p_answers, photos = p_photos, score = v_score, late = v_late, "submittedAt" = now() where id = r.id;
   return json_build_object('score', v_score, 'correct', v_correct, 'multipleChoice', v_total - v_essay);
@@ -587,7 +615,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','valid_task_files','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
@@ -653,9 +681,9 @@ returns table (kind text, assignment_id text, title text, class_name text, due_d
 language sql stable security definer set search_path = '' as $$
   with a as (
     select x.id, x.title, x."classId", x."dueDate", c.name as class_name,
-           ((x."dueDate" || ' 23:59')::timestamp at time zone 'Asia/Ho_Chi_Minh') as due_at
+           coalesce(x."dueAt", (x."dueDate" || ' 23:59')::timestamp at time zone 'Asia/Ho_Chi_Minh') as due_at
     from public.assignments x join public.classes c on c.id = x."classId"
-    where x."dueDate" ~ '^\d{4}-\d{2}-\d{2}$'
+    where x."dueDate" ~ '^\d{4}-\d{2}-\d{2}$' and x.status = 'published' and (x."startAt" is null or x."startAt" <= p_now)
   ), k as (
     select a.*, case
         when p_now >= due_at - interval '30 hours' and p_now < due_at - interval '6 hours' then 'day_before'
@@ -781,3 +809,18 @@ create policy work_read on storage.objects for select to authenticated
 drop policy if exists work_delete on storage.objects;
 create policy work_delete on storage.objects for delete to authenticated
   using (bucket_id = 'work' and (public.is_admin() or ((storage.foldername(name))[1] = 'task' and public.is_teacher())));
+
+------------------------------------------------------------------ v5.7: kho tệp đính kèm bài tập (riêng tư)
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('attach', 'attach', false, 26214400)
+on conflict (id) do update set file_size_limit = excluded.file_size_limit;
+
+drop policy if exists attach_upload on storage.objects;
+create policy attach_upload on storage.objects for insert to authenticated
+  with check (bucket_id = 'attach' and public.is_teacher() and name ~ '^a/[A-Za-z0-9-]+\.(pdf|docx?|xlsx?|pptx?|mp3|m4a|wav|mp4|webm|zip|txt)$');
+drop policy if exists attach_read on storage.objects;
+create policy attach_read on storage.objects for select to authenticated
+  using (bucket_id = 'attach' and (public.is_teacher() or public.current_student_id() is not null));
+drop policy if exists attach_delete on storage.objects;
+create policy attach_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'attach' and public.is_teacher());

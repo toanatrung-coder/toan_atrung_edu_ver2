@@ -9,6 +9,8 @@ export const STATEMENT_LETTERS = ['a', 'b', 'c', 'd'];
 export const TYPE_LABEL = { mc: 'Trắc nghiệm', tf: 'Đúng/Sai', text: 'Tự luận' };
 
 export const MAX_QUESTION_IMAGES = 3;
+// Tiêu đề câu: có điểm thì ghi kèm, ví dụ "Câu 2 (0,5 điểm)."
+export const questionTitle = (q, i) => `Câu ${i + 1}${Number(q.points) > 0 ? ` (${Number(q.points).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} điểm)` : ''}.`;
 const IMAGE_OK = /^(task\/[A-Za-z0-9-]+\.jpg|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/;
 export const questionImageList = (q) => (Array.isArray(q?.images) ? q.images.filter((v) => typeof v === 'string' && IMAGE_OK.test(v)).slice(0, MAX_QUESTION_IMAGES) : []);
 // Ảnh minh họa của câu hỏi (nếu có). Sau khi vẽ ra, gọi loadPhotos(root, onCleanup) để tải ảnh trong kho riêng tư.
@@ -79,7 +81,7 @@ const mark = (v) => (v === true ? 'Đ' : v === false ? 'S' : '—');
 // Dòng tóm tắt đáp án (dành cho giáo viên).
 export function keyLine(q) {
   if (isEssay(q)) return '';
-  if (isTf(q)) return q.statements.map((s, k) => `${STATEMENT_LETTERS[k]}) ${s.answer ? 'Đúng' : 'Sai'}`).join('   ');
+  if (isTf(q)) return q.statements.map((s, k) => `${STATEMENT_LETTERS[k]}) ${s.answer === true ? 'Đúng' : s.answer === false ? 'Sai' : '?'}`).join('   ');
   return q.options.map((o, j) => `${LETTERS[j]}. ${o}${j === q.answer ? ' ✓' : ''}`).join('   ');
 }
 
