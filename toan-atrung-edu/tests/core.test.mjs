@@ -150,3 +150,20 @@ test('nhập đề LaTeX: tách câu, bỏ lệnh trình bày, nối công thứ
   assert.ok(items.every((q) => !/\\(textbf|item|begin|end)\b/.test(q.text)));
   assert.deepEqual(parseLatexExam('   '), []);
 });
+
+test('đọc đề LaTeX có phần I-IV (\\choice, đúng/sai, trả lời ngắn, tự luận)', async () => {
+  const { parseStructuredExam } = await import('../src/domain/latexImport.js');
+  const { readFileSync } = await import('node:fs');
+  let n = 0;
+  const { questions, warnings } = parseStructuredExam(readFileSync(new URL('./fixtures/de-toan7.tex', import.meta.url), 'utf8'), { newId: () => 'q' + (++n) });
+  assert.equal(questions.length, 21);
+  assert.deepEqual(warnings, []);
+  assert.equal(questions.filter((q) => q.type === 'mc').length, 12);
+  assert.equal(questions.filter((q) => q.type === 'tf').length, 2);
+  assert.equal(questions.filter((q) => q.type === 'text').length, 7);
+  assert.deepEqual(questions[1].options, ['$\\dfrac{8}{5}$', '$-\\dfrac{5}{8}$', '$-\\dfrac{8}{5}$', '$\\dfrac{5}{8}$']);
+  assert.ok(questions[0].needsKey);
+  assert.equal(questions[12].statements.length, 4);
+  assert.match(questions[12].text, /^Cho biểu thức \$\$A=/);
+  for (const q of questions) assert.ok(!/\\(textbf|item|choice|begin|end|dotfill)|Trả lời:/.test(JSON.stringify(q).replace(/\\\\/g, '\\')), q.text);
+});

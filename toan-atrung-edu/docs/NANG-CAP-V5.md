@@ -51,3 +51,10 @@ Cần chạy lại `supabase/schema.sql` (thêm cột và hàm, không mất d�
    - Khi chọn ảnh bằng máy ảnh/thư viện trong lúc thi, web tạm bỏ qua việc mất tiêu điểm (tối đa 2 phút) để không bị tính nhầm.
    - Giới hạn: web chỉ **phát hiện** học sinh rời bài thi, không thể ngăn việc dùng thêm thiết bị khác. iPhone/iPad (Safari) không hỗ trợ toàn màn hình cho trang web nên chỉ ghi nhận chuyển tab/ứng dụng.
 3. **Soạn câu hỏi.** Mỗi câu gồm: 1) nội dung, 2) ảnh minh họa (tối đa 3 ảnh, không bắt buộc), 3) đáp án (A/B/C/D hoặc Đ/S từng ý), 4) lời giải/hướng dẫn chấm (không bắt buộc, học sinh không thấy). Ảnh hiện cho học sinh khi làm bài và cho giáo viên khi xem đề/bài làm.
+
+### v5.6 – Dán đề LaTeX theo phần I, II, III, IV
+Nút "Dán đề LaTeX" có thêm chế độ mặc định **Tự nhận dạng đề**, đọc đúng mẫu đề có `\section*{I. TRẮC NGHIỆM}`, `\choice{A}{B}{C}{D}`, phần Đúng/Sai (các ý a, b, c, d), Trả lời ngắn (`\dotfill`), Tự luận (ý a, b, c). Công thức `\[...\]` và `$...$` đều dùng được. Tệp mẫu: `tests/fixtures/de-toan7.tex`.
+- Đề không ghi đáp án nên câu trắc nghiệm và đúng/sai được gắn nhãn vàng "Chưa đặt đáp án"; **không mở được bài cho học sinh** cho tới khi giáo viên bấm Sửa từng câu, chọn đáp án và Lưu.
+- Muốn ghi sẵn đáp án trắc nghiệm: thêm dòng `Đáp án: B` cuối câu. Với trả lời ngắn/tự luận, dòng `Đáp án: ...` hoặc `Lời giải: ...` thành phần lời giải (học sinh không thấy).
+- Câu đúng/sai có hơn 4 ý chỉ nhận 4 ý đầu (web báo lại).
+- Hình vẽ TikZ hoặc "hình bên" trong đề không tự chuyển được: hãy thêm ảnh minh họa bằng nút Sửa của câu đó.

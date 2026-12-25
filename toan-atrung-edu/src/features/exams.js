@@ -5,7 +5,7 @@ import { reviewForm, bindReview } from './review.js';
 import { newId } from '../data/storageAdapter.js';
 import { removeExam } from '../domain/relations.js';
 import { gradeExam } from '../domain/grading.js';
-import { parseLatexExam } from '../domain/latexImport.js';
+import { parseLatexExam, parseStructuredExam } from '../domain/latexImport.js';
 import { LETTERS, STATEMENT_LETTERS, TYPE_LABEL, answerInputs, collectAnswers, markPaper, keyLine, reviewAnswer, questionImages, questionImageList, MAX_QUESTION_IMAGES } from '../ui/examPaper.js';
 import { matches, formatDate, formatScore, toISODate, compareVietnameseName } from '../domain/format.js';
 import { empty, table, options, bindActions, formModal, confirmDialog, toast } from '../ui/components.js';
@@ -38,20 +38,25 @@ async function editExam(current, done) {
 function importLatex(exam, refresh) {
   formModal({
     title: 'Dán đề soạn bằng LaTeX', submitLabel: 'Thêm vào đề',
-    values: { mode: 'group' },
+    values: { mode: 'auto' },
     fields: [
       { name: 'source', label: 'Dán nội dung đề (có \\textbf, \\begin{enumerate}, \\item, công thức trong $...$)', type: 'textarea', rows: 10, full: true },
       { name: 'file', label: 'Hoặc chọn tệp .tex / .txt', type: 'file', accept: '.tex,.txt,text/plain', full: true },
-      { name: 'mode', label: 'Cách tách câu', type: 'select', full: true, options: [['group', 'Mỗi nhóm "Câu N" là một câu hỏi (các mục a, b, c nằm trong đó)'], ['item', 'Mỗi \\item là một câu hỏi riêng']] },
+      { name: 'mode', label: 'Cách tách câu', type: 'select', full: true, options: [['auto', 'Tự nhận dạng đề (phần I trắc nghiệm, II đúng/sai, III trả lời ngắn, IV tự luận)'], ['group', 'Mỗi nhóm "Câu N" là một câu hỏi (các mục a, b, c nằm trong đó)'], ['item', 'Mỗi \\item là một câu hỏi riêng']] },
     ],
     onSubmit: async (d) => {
       const text = d.file ? await d.file.text() : d.source;
       if (!text.trim()) throw new Error('Hãy dán nội dung đề hoặc chọn tệp.');
-      const found = parseLatexExam(text, { mode: d.mode, newId });
+      let found, warnings = [];
+      if (d.mode === 'auto') ({ questions: found, warnings } = parseStructuredExam(text, { newId }));
+      else found = parseLatexExam(text, { mode: d.mode, newId });
       if (!found.length) throw new Error('Không tìm thấy câu hỏi nào trong nội dung này.');
       const fresh = await db.get('exams', exam.id);
       await db.update('exams', exam.id, { questions: [...fresh.questions, ...found] });
-      toast(`Đã thêm ${found.length} câu tự luận. Kiểm tra lại công thức rồi mở bài cho học sinh.`);
+      const keyless = found.filter((q) => q.needsKey).length;
+      toast(d.mode === 'auto'
+        ? `Đã thêm ${found.length} câu.${keyless ? ` ${keyless} câu chưa có đáp án: hãy bấm Sửa để chọn đáp án đúng trước khi mở bài.` : ''}${warnings.length ? ' Lưu ý: ' + warnings.join(' ') : ''}`
+        : `Đã thêm ${found.length} câu tự luận. Kiểm tra lại công thức rồi mở bài cho học sinh.`);
       refresh();
     },
   });
@@ -145,7 +150,7 @@ export async function examDetailPage(view, { params, refresh, onCleanup }) {
     <div class="toolbar"><a class="btn" href="#/exams">← Kiểm tra</a><span class="spacer"></span><button class="btn" data-action="edit">Sửa thông tin</button>${!isCloud && exam.questions.length ? html`<a class="btn primary" href="#/exams/${exam.id}/take">Làm bài</a>` : ''}${isCloud ? html`<button class="btn primary" data-action="toggleOpen">${exam.isOpen ? 'Đóng bài' : 'Mở cho học sinh'}</button>` : ''}</div>
     <section class="card"><h2>${exam.title}</h2><div class="muted">Lớp ${classMap(classes).get(exam.classId)} · ${formatDate(exam.date)} · ${exam.duration} phút${isCloud ? ` · học sinh được vào tối đa ${exam.maxEntries ?? 3} lần` : ''}</div></section>
     <section class="card"><h2>Câu hỏi (${exam.questions.length})</h2>
-      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}${questionImages(q)}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span>${q.solution ? html`<span class="muted"><br><b>Lời giải:</b> ${q.solution}</span>` : ''}</span>
+      ${exam.questions.length ? html`<ul class="list">${exam.questions.map((q, i) => html`<li><span class="prose"><b>Câu ${i + 1}.</b> ${q.text}${questionImages(q)}\n<span class="muted">[${TYPE_LABEL[q.type ?? 'mc']}] ${keyLine(q)}</span>${q.needsKey ? html` <span class="badge warn">Chưa đặt đáp án</span>` : ''}${q.solution ? html`<span class="muted"><br><b>Lời giải:</b> ${q.solution}</span>` : ''}</span>
         <span class="actions"><button class="btn sm" data-action="editQ" data-id="${q.id}">Sửa</button><button class="btn sm danger" data-action="delQ" data-id="${q.id}">Xóa</button></span></li>`)}</ul>` : empty('Chưa có câu hỏi. Bạn vẫn có thể nhập điểm bài thi giấy bên dưới.')}
       <div class="form-actions"><button class="btn" data-action="importQ">Dán đề LaTeX</button><button class="btn" data-action="addQ">+ Thêm câu hỏi</button></div>
     </section>
@@ -169,6 +174,8 @@ export async function examDetailPage(view, { params, refresh, onCleanup }) {
     edit: () => editExam(exam, refresh),
     toggleOpen: async () => {
       if (!exam.isOpen && !exam.questions.length) throw new Error('Hãy thêm câu hỏi trước khi mở.');
+      const keyless = exam.questions.filter((q) => q.needsKey).length;
+      if (!exam.isOpen && keyless) throw new Error(`Còn ${keyless} câu chưa đặt đáp án (có nhãn vàng). Bấm Sửa từng câu, chọn đáp án đúng rồi Lưu.`);
       await db.update('exams', exam.id, { isOpen: !exam.isOpen });
       toast(exam.isOpen ? 'Đã đóng bài.' : 'Đã mở bài cho học sinh.');
       refresh();
