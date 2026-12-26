@@ -77,3 +77,14 @@ Nút "Dán đề LaTeX" có thêm chế độ mặc định **Tự nhận dạng
 - **Điểm từng câu** + nút **Chia điểm** (chia đều / theo loại / xóa). Có điểm thì điểm bài = 10 × điểm đạt / tổng điểm; không có thì chia đều như cũ. Đúng/sai tính theo tỉ lệ ý đúng.
 - Đến câu số…, ↑ ↓ đổi thứ tự, ⧉ nhân đôi, 🗑 xóa, 🖼 thêm ảnh/lời giải.
 - Tự giữ bản nháp trong trình duyệt nếu thoát giữa chừng và hỏi khôi phục.
+
+## v5.8 — Nộp bài thi 2 bước, giám sát đủ quy trình
+
+**Chạy lại `supabase/schema.sql` trước** (thêm cột `finishedAt`, `events` và hàm `finish_exam`).
+
+- Học sinh làm xong bấm **Nộp bài** → phần trả lời được chốt (không sửa được) → chuyển sang bước **Nộp ảnh bài làm** với đồng hồ đếm ngược **2 phút** (máy chủ tính giờ, tải lại trang vẫn còn đúng thời gian còn lại).
+- Bấm **Hoàn thành bài thi** để kết thúc. Hết 2 phút bài tự hoàn thành. Ảnh gửi sau 2 phút (+10 giây dự phòng đường truyền) không được nhận.
+- Mục **Giám sát thi** (trước là "Cảnh báo thi"): admin và giáo viên phụ trách lớp thấy mọi diễn biến — bắt đầu làm, rời khỏi bài, nộp bài làm, nộp ảnh, hoàn thành — kèm trạng thái *Đang làm / Đang nộp ảnh / Hoàn thành*; có số đỏ ở menu.
+- Trang kết quả bài thi hiện trạng thái hoàn thành; trang bài làm hiện giờ hoàn thành.
+- Ảnh vẫn là ảnh (JPEG, tự nén); chưa nhận PDF/Word trong bài thi.
+- Nhập đề LaTeX: câu đúng/sai viết bằng **bảng** (`tabularx`, cột "Khẳng định | Đúng/Sai") nay được nhận là câu Đ/S; cột đáp án để trống thì chọn đáp án ở trang Soạn đề.

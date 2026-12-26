@@ -37,7 +37,7 @@ export const routes = [
   { path: 'exams/:id/edit', title: 'Soạn đề', page: examEditorPage },
   { path: 'exams/:id/take', title: 'Làm bài kiểm tra', page: takeExamPage },
   { path: 'exams/:id/review/:studentId', title: 'Bài làm', page: examReviewPage },
-  { path: 'exam-alerts', title: 'Cảnh báo thi', page: examAlertsPage, nav: '🚨', cloudOnly: true },
+  { path: 'exam-alerts', title: 'Giám sát thi', page: examAlertsPage, nav: '🚨', cloudOnly: true },
   { path: 'results', title: 'Kết quả học tập', page: resultsPage, nav: '📊' },
   { path: 'notifications', title: 'Thông báo', page: notificationsPage, nav: '🔔' },
   { path: 'teachers', title: 'Giáo viên', page: teachersPage, nav: '🧑‍🏫', adminOnly: true, cloudOnly: true },

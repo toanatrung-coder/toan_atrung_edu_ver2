@@ -66,7 +66,7 @@ startMath();
 setInterval(async () => {
   if (role !== 'teacher' || !isCloud || document.hidden) return;
   const n = await alertCount();
-  if (n > lastAlerts) toast(`Có ${n} cảnh báo học sinh rời khỏi bài thi. Mở mục "Cảnh báo thi" để xem.`, 'error');
+  if (n > lastAlerts) toast(`Có ${n} diễn biến mới ở các bài thi (nộp bài, rời bài…). Mở mục "Giám sát thi" để xem.`, 'error');
   if (n !== lastAlerts) { lastAlerts = n; drawNav((location.hash.replace(/^#\/?/, '') || '').split('/')[0]).catch(() => {}); }
 }, 30000);
 

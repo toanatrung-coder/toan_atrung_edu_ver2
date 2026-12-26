@@ -167,6 +167,30 @@ function kindOf(title) {
 }
 const stmtAnswer = (label) => (/^(Đ|D|đ|d|đúng)$/.test(label) ? true : /^(S|s|sai)$/.test(label) ? false : null);
 
+// Câu đúng/sai viết bằng bảng: \begin{tabularx}{...}{|X|c|} Khẳng định & Đúng/Sai \\ a) ... & \\ ... \end{tabularx}
+// (có thể nằm trong \begin{center}). Cột 2 để trống => chưa có đáp án; ghi Đ/S hoặc ✓/✗ thì nhận luôn.
+function tableStatements(raw) {
+  const m = /(?:\\begin\{center\}\s*)?(?:\\renewcommand\{[^}]*\}\{[^}]*\}\s*)*\\begin\{(tabularx|tabular\*?|longtable)\}/.exec(raw);
+  if (!m) return null;
+  const startEnv = m.index + m[0].length;
+  const endEnv = raw.indexOf(`\\end{${m[1]}}`, startEnv);
+  if (endEnv < 0) return null;
+  const endAll = (() => { const c = /^\s*\\end\{center\}/.exec(raw.slice(endEnv + m[1].length + 6)); return endEnv + m[1].length + 6 + (c ? c[0].length : 0); })();
+  const specCount = m[1] === 'tabularx' ? 2 : 1;
+  const g = braceGroups(raw, startEnv, specCount);
+  const body = raw.slice(g ? g.end : startEnv, endEnv);
+  if (!/đúng/i.test(body) || !/sai/i.test(body)) return null;
+  const rows = body.split(/\\hline|\\\\/).map((x) => x.trim()).filter(Boolean)
+    .map((x) => x.split(/(?<!\\)&/).map((c) => c.trim()))
+    .filter((cells) => cells[0] && !(/đúng/i.test(cells.join(' ')) && /sai/i.test(cells.join(' ')) && !/^[a-d]\)/i.test(cells[0])));
+  const statements = rows.map((cells) => {
+    const mark = (cells[1] ?? '').replace(/\s+/g, '');
+    const answer = /^(Đ|D|đúng|\\checkmark|✓|✔|x)$/i.test(mark) && !/^x$/i.test(mark) ? true : /^(S|sai|✗|✘|\\times)$/i.test(mark) ? false : null;
+    return { text: tidyLine(cells[0].replace(/^\(?[a-dA-D]\)\s*/, '')), answer };
+  }).filter((x) => x.text);
+  return statements.length >= 2 ? { statements, before: m.index, end: endAll } : null;
+}
+
 function parseItem(rawItem, kind, ctx, where) {
   const { newId, warnings, keepIds } = ctx;
   const { raw: rawNoMeta, meta } = takeMeta(rawItem);
@@ -194,6 +218,13 @@ function parseItem(rawItem, kind, ctx, where) {
       return { id, type: 'mc', text: tidy(raw.slice(0, lists[0].before)), options: opts, answer: one ? 'ABCD'.indexOf(meta.key.replace(/[.\s]/g, '').toUpperCase()) : 0,
         ...(meta.solution ? { solution: meta.solution } : {}), ...extra, ...(one ? {} : { needsKey: true }) };
     }
+  }
+  const table = tableStatements(raw);
+  if (table) {
+    let st = table.statements;
+    if (st.length > 4) { warnings.push(`${where}: có ${st.length} ý, web chỉ nhận tối đa 4 ý đúng/sai nên đã bỏ các ý từ ý thứ 5.`); st = st.slice(0, 4); }
+    return { id, type: 'tf', text: tidy(`${raw.slice(0, table.before)}\n\n${raw.slice(table.end)}`), statements: st, ...(meta.solution ? { solution: meta.solution } : {}), ...extra,
+      ...(st.some((x) => x.answer === null) ? { needsKey: true } : {}) };
   }
   if (kind === 'tf' && lists.length) {
     let st = topItems(lists[0].content).map((it) => ({ text: tidyLine(it.raw), answer: stmtAnswer(it.label) })).filter((x) => x.text);

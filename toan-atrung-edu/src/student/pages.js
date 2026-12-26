@@ -24,8 +24,11 @@ function assignmentState(a, sub) {
   if (phase === 'upcoming') return badge(`Mở lúc ${formatDateTime(a.startAt)}`, 'warning');
   return phase === 'overdue' ? badge('Quá hạn, chưa nộp', 'danger') : badge('Chưa nộp');
 }
+// Sau khi nộp bài làm, em có 2 phút nộp ảnh rồi bấm "Hoàn thành bài thi" (máy chủ tính giờ).
+const uploading = (r) => Boolean(r?.submittedAt && !r.finishedAt && r.uploadLeft > 0);
 function examState(e, r) {
   if (r?.score != null) return badge(`Điểm ${formatScore(r.score)}`, 'success');
+  if (uploading(r)) return badge('Đang nộp ảnh', 'warning');
   if (r?.submittedAt) return badge('Đã nộp, chờ chấm', 'warning');
   if (e.isOpen) return badge(r?.startedAt ? 'Đang làm dở' : 'Đang mở');
   return badge('Chưa mở', 'neutral');
@@ -33,6 +36,7 @@ function examState(e, r) {
 const assignmentRows = (d, list) => list.map((a) => html`<tr><td><a href="#/assignments/${a.id}">${a.title}</a></td><td>${dueLabel(a)}</td><td>${assignmentState(a, d.submissions.find((s) => s.assignmentId === a.id))}</td></tr>`);
 const examAction = (e, r) => {
   const done = r?.submittedAt || r?.score != null;
+  if (uploading(r)) return html`<a class="btn sm primary" href="#/exams/${e.id}">Nộp ảnh (còn ${r.uploadLeft} giây)</a>`;
   if (done) return html`<a class="btn sm" href="#/exams/${e.id}">Xem kết quả</a>`;
   if (e.isOpen) return html`<a class="btn sm primary" href="#/exams/${e.id}/start">${r?.startedAt ? 'Làm tiếp' : 'Làm bài'}</a>`;
   return html`<span class="muted">Chưa mở</span>`;
@@ -120,7 +124,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
   const exam = d.exams.find((x) => x.id === params.id);
   if (!exam) { view.innerHTML = String(empty('Không tìm thấy bài kiểm tra.')); return; }
   const r = d.examResults.find((x) => x.examId === exam.id);
-  const done = r?.submittedAt || r?.score != null;
+  const done = (r?.submittedAt || r?.score != null) && !uploading(r);
   view.innerHTML = String(html`
     <div class="toolbar exam-hide"><a class="btn" href="#/exams">← Kiểm tra</a></div>
     <section class="card exam-hide"><h2>${exam.title} ${examState(exam, r)}</h2><p>${exam.questionCount} câu · ${exam.duration} phút · được vào làm bài tối đa ${exam.maxEntries ?? 1} lần${r?.entries ? ` (em đã vào ${r.entries} lần)` : ''}</p>
@@ -130,7 +134,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
 
   const paper = view.querySelector('#paper');
   const draftKey = `atrung-edu:draft:${d.student.id}:${exam.id}`;
-  let timer = null, deadline = 0, questions = [], sending = false, uploaded = null, tray = null, finished = false;
+  let timer = null, deadline = 0, questions = [], sending = false, uploaded = null, tray = null, finished = false, phase = 'exam';
   const proctor = createProctor({
     onLeave: (reason) => client.rpc('log_exam_event', { p_id: exam.id, p_kind: 'leave', p_reason: reason }),
     onBack: (seconds) => client.rpc('log_exam_event', { p_id: exam.id, p_kind: 'back', p_seconds: seconds }),
@@ -145,6 +149,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
 
   const collect = () => collectAnswers(paper, questions);
 
+  // Bước 1: nộp phần trả lời. Máy chủ chốt điểm và bắt đầu tính 2 phút nộp ảnh.
   async function submit() {
     if (sending) return;
     sending = true;
@@ -153,13 +158,11 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
     button.disabled = true;
     button.textContent = 'Đang nộp…';
     try {
-      uploaded ??= await uploadPhotos(d.student.id, tray.files(), (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
-      await client.rpc('submit_exam', { p_id: exam.id, p_answers: collect(), p_photos: uploaded });
+      const res = await client.rpc('submit_exam', { p_id: exam.id, p_answers: collect(), p_photos: [] });
       localStorage.removeItem(draftKey);
-      finished = true;
-      proctor.stop();
-      toast('Đã nộp bài.');
-      refresh();
+      sending = false;
+      toast('Đã nộp bài làm. Em có 2 phút để nộp ảnh bài làm.');
+      showUpload(res?.uploadSeconds ?? 120);
     } catch (error) {
       sending = false;
       button.disabled = false;
@@ -168,14 +171,57 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
     }
   }
 
+  // Bước 2: 2 phút để chụp/tải ảnh, rồi "Hoàn thành bài thi" (hết giờ thì tự hoàn thành).
+  function showUpload(seconds) {
+    phase = 'upload';
+    clearInterval(timer);
+    uploaded = null;
+    paper.innerHTML = String(html`<section class="card"><div class="timer exam-clock" id="timer" aria-live="off"></div>
+      <h2>Nộp ảnh bài làm</h2>
+      <p>Phần trả lời của em đã được nộp. Em có <b>2 phút</b> để chụp hoặc tải ảnh bài làm (nếu có) rồi bấm <b>Hoàn thành bài thi</b>. Hết 2 phút bài tự hoàn thành, ảnh nộp sau đó sẽ không được nhận.</p>
+      ${photoInput}<div class="form-actions"><button class="btn primary" data-action="finish">Hoàn thành bài thi</button></div></section>`);
+    loadPhotos(paper, onCleanup);
+    tray = photoTray(paper.querySelector('#photoTray'), { onChange: () => { uploaded = null; }, onPick: () => proctor.suppress() });
+    deadline = Date.now() + seconds * 1000;
+    timer = setInterval(tick, 500);
+    tick();
+  }
+
+  async function finish(auto = false) {
+    if (sending) return;
+    sending = true;
+    const button = paper.querySelector('[data-action=finish]');
+    button.disabled = true;
+    button.textContent = 'Đang gửi…';
+    try {
+      try {
+        uploaded ??= await uploadPhotos(d.student.id, tray.files(), (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
+      } catch (error) {
+        if (!auto) throw error;
+        uploaded = [];
+      }
+      const res = await client.rpc('finish_exam', { p_id: exam.id, p_photos: uploaded });
+      clearInterval(timer);
+      finished = true;
+      proctor.stop();
+      toast(auto ? 'Hết 2 phút, bài thi đã hoàn thành.' : res?.accepted === false ? 'Quá 2 phút nên ảnh không được nhận. Bài thi đã hoàn thành.' : 'Đã hoàn thành bài thi.', res?.accepted === false ? 'error' : 'success');
+      refresh();
+    } catch (error) {
+      sending = false;
+      button.disabled = false;
+      button.textContent = 'Hoàn thành bài thi';
+      throw new Error(`Chưa gửi được: ${error.message}`);
+    }
+  }
+
   const tick = () => {
     const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
     const clock = paper.querySelector('#timer');
     clock.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
     clock.classList.toggle('low', left <= 60);
-    if (left === 0) {
+    if (left === 0 && !sending) {
       clearInterval(timer);
-      submit().catch((e) => toast(e.message, 'error'));
+      (phase === 'upload' ? finish(true) : submit()).catch((e) => toast(e.message, 'error'));
     }
   };
 
@@ -197,24 +243,28 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
       paper.innerHTML = String(html`<section class="card"><div class="timer exam-clock" id="timer" aria-live="off"></div>
         ${questions.map((q, i) => html`<fieldset class="question"><legend class="prose">${questionTitle(q, i)} ${q.text}</legend>
           ${questionImages(q)}${answerInputs(q, i)}</fieldset>`)}
-        ${photoInput}<div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
+        <p class="muted">Bấm "Nộp bài" khi làm xong. Sau đó em có 2 phút để nộp ảnh bài làm và bấm "Hoàn thành bài thi".</p>
+        <div class="form-actions"><button class="btn primary" data-action="submit">Nộp bài</button></div></section>`);
       let draft = {};
       try { draft = JSON.parse(localStorage.getItem(draftKey)) ?? {}; } catch { /* bỏ nháp hỏng */ }
       restoreAnswers(paper, questions, draft);
       paper.addEventListener('input', () => {
         try { localStorage.setItem(draftKey, JSON.stringify(collect())); } catch { /* bộ nhớ đầy */ }
       });
-      loadPhotos(paper, onCleanup);
-      tray = photoTray(paper.querySelector('#photoTray'), { onChange: () => { uploaded = null; }, onPick: () => proctor.suppress() });
+      loadPhotos(paper, onCleanup); // tải ảnh minh họa của câu hỏi
       deadline = Date.now() + data.secondsLeft * 1000;
       // Đã hết giờ khi mở lại: để em xem nháp và tự bấm nộp (sẽ ghi nhận trễ).
       if (data.secondsLeft > 0) { timer = setInterval(tick, 500); tick(); }
       else paper.querySelector('#timer').textContent = 'Hết giờ, hãy nộp ngay';
     },
+    finish: () => finish(false),
     submit: async () => {
-      if (await confirmDialog('Nộp bài? Sau khi nộp không sửa được.', 'Nộp bài')) await submit();
+      if (await confirmDialog('Nộp bài làm? Sau khi nộp không sửa được câu trả lời, em sẽ có 2 phút để nộp ảnh.', 'Nộp bài')) await submit();
     },
   });
+
+  // Đã nộp bài làm nhưng chưa hoàn thành và còn trong 2 phút (tải lại trang, vào lại từ danh sách): tiếp tục bước nộp ảnh.
+  if (uploading(r)) { showUpload(r.uploadLeft); return; }
 
   // Bấm "Làm bài" ở danh sách: mở thẳng đề. Lần đầu hỏi lại vì đồng hồ bắt đầu chạy.
   const startButton = view.querySelector('[data-action=start]');

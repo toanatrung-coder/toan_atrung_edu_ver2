@@ -159,7 +159,7 @@ export async function examDetailPage(view, { params, refresh, onCleanup }) {
       <p class="muted">Số lần vào bài và các lần học sinh rời khỏi bài thi. "Cho vào lại" trừ đi 1 lần đã dùng để học sinh hết lượt có thể vào tiếp.</p>
       ${table(['Học sinh', 'Vào', 'Trạng thái', 'Ghi nhận', ''], results.filter((r) => r.examId === exam.id && r.startedAt).map((r) => {
         const st = students.find((x) => x.id === r.studentId);
-        return html`<tr><td>${st?.name ?? '?'}</td><td>${r.entries}/${exam.maxEntries ?? 3}</td><td>${r.submittedAt ? 'Đã nộp' : 'Đang làm / chưa nộp'}</td>
+        return html`<tr><td>${st?.name ?? '?'}</td><td>${r.entries}/${exam.maxEntries ?? 3}</td><td>${r.finishedAt || (r.submittedAt && Date.now() > Date.parse(r.submittedAt) + 130000) ? 'Hoàn thành' : r.submittedAt ? 'Đang nộp ảnh (2 phút)' : 'Đang làm / chưa nộp'}</td>
           <td>${(r.violations ?? []).length ? violationItems(r.violations) : html`<span class="muted">Không có</span>`}</td>
           <td>${!r.submittedAt && r.entries >= (exam.maxEntries ?? 3) ? html`<button class="btn sm" data-action="regrant" data-id="${r.id}">Cho vào lại</button>` : ''}</td></tr>`;
       }), '')}</section>` : ''}
@@ -268,7 +268,7 @@ export async function examReviewPage(view, { params, refresh, onCleanup }) {
   view.innerHTML = String(html`
     <div class="toolbar"><a class="btn" href="#/exams/${exam.id}">← Bảng điểm</a></div>
     <section class="card"><h2>${student.name} · ${exam.title}</h2>
-      <p class="muted">Nộp lúc ${new Date(r.submittedAt).toLocaleString('vi-VN')}${r.late ? ' · NỘP TRỄ GIỜ' : ''}</p>
+      <p class="muted">Nộp lúc ${new Date(r.submittedAt).toLocaleString('vi-VN')}${r.late ? ' · NỘP TRỄ GIỜ' : ''}${r.finishedAt ? ` · Hoàn thành lúc ${new Date(r.finishedAt).toLocaleString('vi-VN')}` : ' · chưa bấm hoàn thành (ảnh có thể chưa đủ)'}</p>
       ${questions.map((q, i) => {
         const a = r.answers?.[q.id];
         return html`<div class="question"><b class="prose">Câu ${i + 1}. ${q.text}</b>${questionImages(q)}

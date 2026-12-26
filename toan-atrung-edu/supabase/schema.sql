@@ -91,6 +91,14 @@ do $$ begin
 end $$;
 alter table public."examResults" add column if not exists violations jsonb not null default '[]';
 alter table public."examResults" add column if not exists "alertsSeen" int not null default 0;
+-- v5.8: sau khi nộp bài làm, học sinh có 2 phút nộp ảnh/tệp rồi bấm "Hoàn thành bài thi"; mọi bước ghi vào events.
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'examResults' and column_name = 'finishedAt') then
+    alter table public."examResults" add column "finishedAt" timestamptz;
+    update public."examResults" set "finishedAt" = "submittedAt" where "submittedAt" is not null;
+  end if;
+end $$;
+alter table public."examResults" add column if not exists events jsonb not null default '[]';
 
 -- v3: buổi học gồm nhiều phần + tiến độ (thêm cột/bảng, giữ nguyên dữ liệu cũ)
 alter table public.lessons add column if not exists sections jsonb not null default '[]';
@@ -474,7 +482,8 @@ begin
     'submissions', (select coalesce(json_agg(s), '[]') from public.submissions s join public.assignments a on a.id = s."assignmentId" where s."studentId" = me.id and a."classId" = cls.id and a.status = 'published'),
     -- KHÔNG trả về questions (có đáp án)
     'exams', (select coalesce(json_agg(json_build_object('id', e.id, 'title', e.title, 'date', e.date, 'duration', e.duration, 'isOpen', e."isOpen", 'maxEntries', e."maxEntries", 'questionCount', jsonb_array_length(e.questions)) order by e.date desc), '[]') from public.exams e where e."classId" = cls.id),
-    'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt", 'entries', r.entries)), '[]') from public."examResults" r where r."studentId" = me.id),
+    'examResults', (select coalesce(json_agg(json_build_object('examId', r."examId", 'score', r.score, 'note', r.note, 'startedAt', r."startedAt", 'submittedAt', r."submittedAt", 'entries', r.entries, 'finishedAt', r."finishedAt",
+      'uploadLeft', case when r."submittedAt" is not null and r."finishedAt" is null then greatest(0, floor(120 - extract(epoch from now() - r."submittedAt")))::int else 0 end)), '[]') from public."examResults" r where r."studentId" = me.id),
     'notifications', (select coalesce(json_agg(n order by n."createdAt" desc, n.created_at desc), '[]') from public.notifications n where n."classId" in ('', cls.id))
   );
 end $$;
@@ -524,8 +533,9 @@ begin
   if jsonb_array_length(ex.questions) = 0 then raise exception 'Bài chưa có câu hỏi.'; end if;
   if r.id is null then
     -- chụp lại đề tại thời điểm bắt đầu, giáo viên sửa đề sau đó không làm lệch điểm
-    insert into public."examResults" ("examId", "studentId", source, questions, "startedAt", entries)
-    values (p_id, me.id, 'online', ex.questions, now(), 1)
+    insert into public."examResults" ("examId", "studentId", source, questions, "startedAt", entries, events)
+    values (p_id, me.id, 'online', ex.questions, now(), 1,
+      jsonb_build_array(jsonb_build_object('at', now(), 'text', 'Bắt đầu làm bài')))
     on conflict ("examId", "studentId") do nothing;
     select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id;
   else
@@ -576,8 +586,10 @@ begin
   v_score := case when v_essay = 0 and v_total > 0
     then round(case when v_wsum > 0 then v_wcorrect * 10.0 / v_wsum else v_correct * 10.0 / v_total end, 2) end;
   v_late := now() > r."startedAt" + make_interval(mins => ex.duration, secs => 60);
-  update public."examResults" set answers = p_answers, photos = p_photos, score = v_score, late = v_late, "submittedAt" = now() where id = r.id;
-  return json_build_object('score', v_score, 'correct', v_correct, 'multipleChoice', v_total - v_essay);
+  update public."examResults" set answers = p_answers, photos = p_photos, score = v_score, late = v_late, "submittedAt" = now(),
+    events = events || jsonb_build_array(jsonb_build_object('at', now(), 'text', case when v_late then 'Nộp bài làm (quá giờ)' else 'Nộp bài làm' end || ' — mở 2 phút nộp ảnh/tệp'))
+    where id = r.id;
+  return json_build_object('score', v_score, 'correct', v_correct, 'multipleChoice', v_total - v_essay, 'uploadSeconds', 120);
 end $$;
 
 -- Làm bài tập cuối phần (hoặc đánh dấu đã học nếu phần không có câu hỏi)
@@ -615,7 +627,7 @@ declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','valid_task_files','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','finish_exam','valid_task_files','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
@@ -762,35 +774,64 @@ create or replace function public.exam_alert_count() returns int
 language sql stable security definer set search_path = '' as $$
   select case when public.is_teacher() then (
     select count(*)::int from public."examResults" r join public.exams e on e.id = r."examId"
-    where jsonb_array_length(r.violations) > r."alertsSeen" and public.my_class(e."classId")) else 0 end
+    where jsonb_array_length(r.violations) + jsonb_array_length(r.events) > r."alertsSeen" and public.my_class(e."classId")) else 0 end
 $$;
 
+-- Giám sát thi: mọi diễn biến (bắt đầu, rời bài, nộp, nộp ảnh, hoàn thành) gửi tới quản trị và giáo viên phụ trách lớp.
 create or replace function public.exam_alerts() returns json
 language plpgsql stable security definer set search_path = '' as $$
 begin
   if not public.is_teacher() then raise exception 'Chỉ giáo viên'; end if;
   return (select coalesce(json_agg(x order by x.last desc), '[]') from (
     select r.id, r."examId", e.title as "examTitle", s.name as "studentName", s.code as "studentCode", c.name as "className",
-           r.entries, e."maxEntries", r.violations, (jsonb_array_length(r.violations) > r."alertsSeen") as unread,
+           r.entries, e."maxEntries", r.violations, r.events,
+           (jsonb_array_length(r.violations) + jsonb_array_length(r.events) > r."alertsSeen") as unread,
            (r."submittedAt" is not null) as submitted,
-           (select max((v ->> 'at')::timestamptz) from jsonb_array_elements(r.violations) v) as last
+           (r."finishedAt" is not null or (r."submittedAt" is not null and now() > r."submittedAt" + interval '130 seconds')) as finished,
+           jsonb_array_length(r.photos) as "photoCount",
+           greatest(
+             (select max((v ->> 'at')::timestamptz) from jsonb_array_elements(r.violations) v),
+             (select max((v ->> 'at')::timestamptz) from jsonb_array_elements(r.events) v), r."startedAt") as last
     from public."examResults" r join public.exams e on e.id = r."examId" join public.students s on s.id = r."studentId"
     join public.classes c on c.id = e."classId"
-    where jsonb_array_length(r.violations) > 0 and public.my_class(e."classId")
-    order by 11 desc limit 200) x);
+    where r."startedAt" is not null and public.my_class(e."classId")
+    order by last desc limit 200) x);
 end $$;
 
 create or replace function public.exam_alerts_seen(p_result text) returns boolean
 language plpgsql security definer set search_path = '' as $$
 begin
   if not public.is_teacher() then raise exception 'Chỉ giáo viên'; end if;
-  update public."examResults" r set "alertsSeen" = jsonb_array_length(r.violations)
+  update public."examResults" r set "alertsSeen" = jsonb_array_length(r.violations) + jsonb_array_length(r.events)
    where r.id = p_result and public.my_exam(r."examId");
   return true;
 end $$;
 
-revoke execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text) from public, anon;
-grant execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text) to authenticated;
+-- Bấm "Hoàn thành bài thi": chốt ảnh/tệp. Chỉ nhận ảnh trong 2 phút (+10 giây dự phòng đường truyền) sau khi nộp bài làm.
+create or replace function public.finish_exam(p_id text, p_photos jsonb) returns json
+language plpgsql security definer set search_path = '' as $$
+declare me public.students; r public."examResults"%rowtype; v_ok boolean; v_n int;
+begin
+  me := public.require_student();
+  select * into r from public."examResults" where "examId" = p_id and "studentId" = me.id for update;
+  if not found or r."submittedAt" is null then raise exception 'Em chưa nộp bài làm.'; end if;
+  if r."finishedAt" is not null then return json_build_object('accepted', true, 'photos', jsonb_array_length(r.photos)); end if;
+  perform public.check_photos(p_photos, me.id);
+  v_ok := now() <= r."submittedAt" + interval '130 seconds';
+  v_n := case when v_ok then jsonb_array_length(p_photos) else 0 end;
+  update public."examResults" set "finishedAt" = now(),
+    photos = case when v_ok then p_photos else photos end,
+    events = events || jsonb_build_array(jsonb_build_object('at', now(), 'text',
+      case when v_ok and v_n > 0 then 'Hoàn thành bài thi — đã nộp ' || v_n || ' ảnh/tệp'
+           when v_ok then 'Hoàn thành bài thi — không nộp ảnh'
+           when jsonb_array_length(p_photos) > 0 then 'Hết 2 phút — ảnh nộp muộn, không được nhận'
+           else 'Hết 2 phút — tự hoàn thành, không có ảnh' end))
+    where id = r.id;
+  return json_build_object('accepted', v_ok, 'photos', v_n);
+end $$;
+
+revoke execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb) from public, anon;
+grant execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb) to authenticated;
 
 ------------------------------------------------------------------ Kho ảnh bài làm (riêng tư)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
