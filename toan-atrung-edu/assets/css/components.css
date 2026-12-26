@@ -243,3 +243,11 @@ body.exam-mode .exam-hide { display: none !important; }
 .opt.wrong { background: #fde7e7; border-color: #c62828; }
 .opt.mini { padding: 4px 12px; font-weight: 700; }
 .tf-set { display: inline-flex; gap: 6px; }
+
+/* v5.9: quét ảnh bài làm */
+.tray-item.busy img { opacity: .45; }
+.tray-note { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px; font-size: .72rem; background: rgba(255,255,255,.92); text-align: center; border-radius: 0 0 9px 9px; }
+.tray-item.bad { width: 270px; height: auto; min-height: 104px; display: flex; gap: 8px; padding: 6px; align-items: flex-start; outline: 2px solid #c62828; }
+.tray-item.bad img { width: 76px; height: 104px; flex: none; opacity: .55; }
+.tray-item.bad .tray-num { left: 10px; bottom: 10px; }
+.tray-item.bad .tray-note { position: static; background: transparent; text-align: left; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: .8rem; padding: 0; color: #b71c1c; }

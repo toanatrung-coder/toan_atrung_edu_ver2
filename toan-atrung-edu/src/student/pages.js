@@ -95,6 +95,7 @@ async function assignmentPage(view, { params, refresh, onCleanup }) {
   if (tray) onCleanup(tray.destroy);
   bindActions(view, {
     send: async (_, button) => {
+      if (tray.pending()) throw new Error('Còn ảnh đang quét hoặc chưa đạt (mờ, tối, thiếu góc). Hãy chụp lại hoặc bấm × để bỏ ảnh đó.');
       const files = tray.files();
       const text = view.querySelector('#text').value.trim();
       if (!text && !files.length) throw new Error('Hãy gõ câu trả lời hoặc thêm ảnh.');
@@ -194,6 +195,7 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
     button.disabled = true;
     button.textContent = 'Đang gửi…';
     try {
+      if (!auto && tray.pending()) { sending = false; button.disabled = false; button.textContent = 'Hoàn thành bài thi'; throw new Error('Còn ảnh đang quét hoặc chưa đạt (mờ, tối, thiếu góc). Hãy chụp lại hoặc bấm × để bỏ ảnh đó.'); }
       try {
         uploaded ??= await uploadPhotos(d.student.id, tray.files(), (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
       } catch (error) {

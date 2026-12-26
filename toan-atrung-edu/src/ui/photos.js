@@ -1,6 +1,7 @@
 import { html } from '../core/html.js';
 import { client, isCloud } from '../data/db.js';
 import { toast } from './components.js';
+import { checkQuality, toBlackWhite, outsideMap } from '../domain/scan.js';
 
 // Thu nhỏ ảnh trước khi tải lên để tiết kiệm dung lượng và 4G của học sinh.
 export async function compressImage(file, maxSide = 1600) {
@@ -23,6 +24,36 @@ export async function compressImage(file, maxSide = 1600) {
 
 export const MAX_WORK_PHOTOS = 15;
 
+const SCANNED = new WeakSet();
+
+/** Quét một ảnh bài làm: kiểm tra mờ/tối/thiếu góc rồi đổi sang đen trắng. Trả về { ok, blob } hoặc { ok:false, problems }. */
+export async function scanPhoto(file, { force = false } = {}) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    return { ok: false, problems: [{ code: 'read', message: 'Không đọc được ảnh này. Hãy chụp lại hoặc chọn ảnh JPG/PNG.' }] };
+  }
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const quality = checkQuality(data.data, canvas.width, canvas.height);
+  if (!quality.ok && !force) return { ok: false, problems: quality.problems };
+  toBlackWhite(data.data, canvas.width, canvas.height, { outside: outsideMap(data.data, canvas.width, canvas.height) });
+  ctx.putImageData(data, 0, 0);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.7));
+  const out = new File([blob], `scan-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  SCANNED.add(out);
+  return { ok: true, blob: out, forced: !quality.ok };
+}
+
 // Tải tối đa 15 ảnh; chạy song song 3 ảnh một lúc cho nhanh nhưng vẫn giữ đúng thứ tự trang.
 export async function uploadPhotos(studentId, files, onProgress = () => {}) {
   if (files.length > MAX_WORK_PHOTOS) throw new Error(`Tối đa ${MAX_WORK_PHOTOS} ảnh.`);
@@ -32,7 +63,7 @@ export async function uploadPhotos(studentId, files, onProgress = () => {}) {
     while (next < files.length) {
       const i = next++;
       const path = `${studentId}/${crypto.randomUUID()}.jpg`;
-      await client.upload(path, await compressImage(files[i]));
+      await client.upload(path, SCANNED.has(files[i]) ? files[i] : await compressImage(files[i]));
       paths[i] = path;
       onProgress(++done, files.length);
     }
@@ -83,7 +114,8 @@ export function loadPhotos(root, onCleanup) {
 // Khay ảnh nằm ngang cho học sinh: xem lại ảnh đã chụp/chọn, bấm × ở góc ảnh để xóa, thêm tiếp bằng ô "+".
 // Ảnh chỉ được tải lên máy chủ khi bấm Nộp bài, nên xóa ở đây là xóa hẳn, không để lại gì trên máy chủ.
 export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài làm', onChange = () => {}, onPick = () => {} } = {}) {
-  let items = []; // { file, url }
+  let items = []; // { state: 'busy' | 'ok' | 'bad', file, original, url, problems }
+  let rejects = 0; // số lần ảnh bị từ chối; từ lần thứ 3 cho phép "Vẫn dùng ảnh này" để không bị kẹt khi máy đánh giá sai
   root.classList.add('tray-wrap');
   root.innerHTML = '';
   const title = document.createElement('div'); title.className = 'tray-title';
@@ -93,18 +125,41 @@ export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài là
 
   const input = document.createElement('input');
   input.type = 'file'; input.accept = 'image/*'; input.multiple = true; input.hidden = true;
-  root.append(input);
+  const retake = document.createElement('input');
+  retake.type = 'file'; retake.accept = 'image/*'; retake.hidden = true;
+  let retaking = null;
+  root.append(input, retake);
+
+  const revoke = (it) => { if (it.url) URL.revokeObjectURL(it.url); };
+  const remove = (it) => { revoke(it); items = items.filter((x) => x !== it); draw(); onChange(); };
 
   const draw = () => {
-    title.textContent = `${label} (${items.length}/${max})`;
+    const good = items.filter((x) => x.state === 'ok').length;
+    title.textContent = `${label} (${good}/${max})`;
     row.replaceChildren(...items.map((it, i) => {
-      const cell = document.createElement('div'); cell.className = 'tray-item'; cell.setAttribute('role', 'listitem');
+      const cell = document.createElement('div'); cell.className = `tray-item${it.state === 'bad' ? ' bad' : ''}${it.state === 'busy' ? ' busy' : ''}`; cell.setAttribute('role', 'listitem');
       const img = document.createElement('img'); img.src = it.url; img.alt = `Ảnh ${i + 1}`;
       const num = document.createElement('span'); num.className = 'tray-num'; num.textContent = i + 1;
       const del = document.createElement('button'); del.type = 'button'; del.className = 'tray-del'; del.textContent = '×';
       del.setAttribute('aria-label', `Xóa ảnh ${i + 1}`); del.title = 'Xóa ảnh này';
-      del.addEventListener('click', () => { URL.revokeObjectURL(it.url); items = items.filter((x) => x !== it); draw(); onChange(); });
+      del.addEventListener('click', () => remove(it));
       cell.append(img, num, del);
+      if (it.state === 'busy') {
+        const note = document.createElement('div'); note.className = 'tray-note'; note.textContent = 'Đang quét…'; cell.append(note);
+      } else if (it.state === 'bad') {
+        const note = document.createElement('div'); note.className = 'tray-note bad';
+        note.innerHTML = '';
+        const msg = document.createElement('span'); msg.textContent = it.problems.map((p) => p.message).join(' ');
+        const again = document.createElement('button'); again.type = 'button'; again.className = 'btn sm primary'; again.textContent = 'Chụp lại'; again.dataset.retake = '1';
+        again.addEventListener('click', () => { retaking = it; onPick(); retake.click(); });
+        note.append(msg, again);
+        if (rejects >= 3 && it.problems.every((p) => p.code !== 'read')) {
+          const keep = document.createElement('button'); keep.type = 'button'; keep.className = 'btn sm'; keep.textContent = 'Vẫn dùng ảnh này'; keep.dataset.force = '1';
+          keep.addEventListener('click', () => process(it, it.original, true));
+          note.append(keep);
+        }
+        cell.append(note);
+      }
       return cell;
     }));
     if (items.length < max) {
@@ -113,20 +168,48 @@ export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài là
       add.addEventListener('click', () => { onPick(); input.click(); });
       row.append(add);
     }
-    hint.textContent = items.length ? 'Kiểm tra kỹ từng ảnh. Chụp sai thì bấm × ở góc ảnh để xóa rồi thêm ảnh mới.' : 'Chưa có ảnh nào.';
+    const bad = items.filter((x) => x.state === 'bad').length;
+    hint.textContent = bad ? `Có ${bad} ảnh chưa đạt (mờ, tối hoặc thiếu góc giấy). Bấm "Chụp lại" ở ảnh đó, hoặc × để bỏ.`
+      : items.length ? 'Ảnh đã được quét sang đen trắng. Kiểm tra kỹ từng ảnh; chụp sai thì bấm × ở góc ảnh rồi thêm ảnh mới.' : 'Chưa có ảnh nào. Đặt tờ giấy trên mặt bàn, chụp đủ sáng và thấy đủ 4 góc.';
   };
-  input.addEventListener('change', () => {
-    const picked = [...input.files].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(f.name));
+
+  // Quét ảnh it (đang chờ) từ tệp gốc; đạt thì thay bằng bản đen trắng, không đạt thì báo lý do.
+  async function process(it, file, force = false) {
+    it.state = 'busy'; draw();
+    let result;
+    try { result = await scanPhoto(file, { force }); } catch { result = { ok: false, problems: [{ code: 'read', message: 'Không xử lý được ảnh này. Hãy chụp lại.' }] }; }
+    if (!items.includes(it)) return; // đã bị xóa trong lúc quét
+    if (result.ok) {
+      revoke(it); it.file = result.blob; it.url = URL.createObjectURL(result.blob); it.state = 'ok'; it.problems = [];
+    } else {
+      rejects += 1; it.state = 'bad'; it.problems = result.problems;
+    }
+    draw(); onChange();
+  }
+
+  const addFiles = (list) => {
+    const picked = [...list].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|webp)$/i.test(f.name));
     const room = max - items.length;
     if (picked.length > room) toast(`Chỉ thêm được ${room} ảnh nữa (tối đa ${max}).`, 'error');
-    for (const file of picked.slice(0, Math.max(0, room))) items.push({ file, url: URL.createObjectURL(file) });
-    input.value = '';
+    const fresh = picked.slice(0, Math.max(0, room)).map((file) => ({ state: 'busy', file: null, original: file, url: URL.createObjectURL(file), problems: [] }));
+    items.push(...fresh);
     draw(); onChange();
+    // quét lần lượt để máy yếu không bị đơ
+    (async () => { for (const it of fresh) await process(it, it.original); })();
+  };
+  input.addEventListener('change', () => { addFiles(input.files); input.value = ''; });
+  retake.addEventListener('change', () => {
+    const f = retake.files[0]; retake.value = '';
+    if (!f || !retaking || !items.includes(retaking)) return;
+    const it = retaking; retaking = null;
+    revoke(it); it.original = f; it.url = URL.createObjectURL(f); onChange(); process(it, f);
   });
   draw();
   return {
-    files: () => items.map((x) => x.file),
-    clear: () => { items.forEach((x) => URL.revokeObjectURL(x.url)); items = []; draw(); onChange(); },
-    destroy: () => items.forEach((x) => URL.revokeObjectURL(x.url)),
+    files: () => items.filter((x) => x.state === 'ok').map((x) => x.file),
+    /** Số ảnh chưa dùng được (đang quét hoặc chưa đạt). */
+    pending: () => items.filter((x) => x.state !== 'ok').length,
+    clear: () => { items.forEach(revoke); items = []; draw(); onChange(); },
+    destroy: () => items.forEach(revoke),
   };
 }

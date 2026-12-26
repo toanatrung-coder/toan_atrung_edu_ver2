@@ -88,3 +88,15 @@ Nút "Dán đề LaTeX" có thêm chế độ mặc định **Tự nhận dạng
 - Trang kết quả bài thi hiện trạng thái hoàn thành; trang bài làm hiện giờ hoàn thành.
 - Ảnh vẫn là ảnh (JPEG, tự nén); chưa nhận PDF/Word trong bài thi.
 - Nhập đề LaTeX: câu đúng/sai viết bằng **bảng** (`tabularx`, cột "Khẳng định | Đúng/Sai") nay được nhận là câu Đ/S; cột đáp án để trống thì chọn đáp án ở trang Soạn đề.
+
+## v5.9 — Quét ảnh bài làm (đen trắng) và bắt chụp lại ảnh kém
+
+Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, chỉ upload file mới rồi Ctrl+F5.
+
+Áp dụng cho mọi nơi học sinh chụp/tải ảnh bài làm (bài tập và bước nộp ảnh của bài thi). Ảnh được xử lý ngay trên máy học sinh trước khi tải lên:
+- **Quét đen trắng** như app scan: chữ đen, giấy trắng, khử bóng đổ và dòng kẻ ô mờ; vùng nền bàn quanh tờ giấy tô trắng. Ảnh nhẹ hơn nên tải nhanh hơn.
+- **Từ chối và yêu cầu chụp lại** khi: ảnh mờ; quá tối / thiếu tương phản; bị cắt mất góc hoặc mép giấy (khi nhìn thấy nền bàn quanh giấy). Thẻ ảnh viền đỏ nêu lý do, có nút **Chụp lại** (thay đúng ảnh đó) hoặc × để bỏ.
+- Chưa gửi/hoàn thành được khi còn ảnh chưa đạt (trừ lúc hết 2 phút của bài thi: bài tự hoàn thành với các ảnh đã đạt).
+- Phòng máy đánh giá sai: sau **3 lần** ảnh bị từ chối, thẻ ảnh có thêm nút "Vẫn dùng ảnh này" (vẫn được quét đen trắng).
+- Giới hạn: kiểm tra góc chỉ làm được khi thấy nền sẫm hơn giấy (bàn gỗ, bàn tối). Giấy đặt trên nền trắng/sáng thì chỉ kiểm tra mờ và tối. Không tự cắt và nắn thẳng tờ giấy.
+- Ngưỡng nằm ở đầu file `src/domain/scan.js` (`LIMITS`); nếu bắt lỗi quá chặt hoặc quá lỏng thì chỉnh ở đó.
