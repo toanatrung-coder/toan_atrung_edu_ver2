@@ -278,14 +278,62 @@ async function examPage(view, { params, refresh, onCleanup }, { auto = false } =
 
 async function lessonsPage(view) {
   const d = await home();
-  view.innerHTML = String(roadmap(d.lessons, d.progress ?? []));
+  view.innerHTML = String(roadmap(d.lessons, d.progress ?? [], d.lessonSubmissions ?? []));
 }
 
 async function lessonPage(view, { params }) {
   const d = await home();
   lessonPlayer(view, {
     lessons: d.lessons, lessonId: params.id, sectionId: params.sectionId, rows: d.progress ?? [], backHref: '#/lessons',
+    homeworkHref: `#/lessons/${params.id}/homework`, submitted: (d.lessonSubmissions ?? []).some((x) => x.lessonId === params.id),
     submit: (sectionId, answers) => client.rpc('submit_section', { p_lesson: params.id, p_section: sectionId, p_answers: answers }),
+  });
+}
+
+// Bài tập về nhà của buổi học: xem đề (khi giáo viên đã mở) rồi chụp ảnh bài làm nộp lên.
+async function homeworkPage(view, { params, refresh, onCleanup }) {
+  const d = await home();
+  const l = d.lessons.find((x) => x.id === params.id);
+  if (!l) { view.innerHTML = String(empty('Không tìm thấy buổi học.')); return; }
+  const hw = l.homework ?? {};
+  const sub = (d.lessonSubmissions ?? []).find((x) => x.lessonId === l.id);
+  const graded = sub?.score != null;
+  const late = hw.dueAt && Date.now() > Date.parse(hw.dueAt);
+  view.innerHTML = String(html`
+    <div class="toolbar"><a class="btn" href="#/lessons/${l.id}">← ${l.title}</a></div>
+    <section class="card"><h2>Bài tập về nhà — ${l.title} ${sub ? badge(graded ? 'Đã chấm' : 'Đã nộp', graded ? 'success' : 'warning') : badge('Chưa nộp', 'neutral')}</h2>
+      ${l.locked ? html`<p class="lock-note">🔒 Giáo viên chưa mở bài tập của buổi này. Khi thầy cô mở, em tải lại trang để xem đề và nộp bài.</p>` : html`
+        <div class="muted">${hw.dueAt ? `Hạn nộp ${formatDateTime(hw.dueAt)}${late ? ' (đã quá hạn, nộp bây giờ sẽ tính là nộp trễ)' : ''}` : 'Không đặt hạn nộp'}</div>
+        <div class="prose">${richText(hw.text ?? '')}</div>
+        ${hw.link ? html`<p><a class="btn sm" href="${hw.link}" target="_blank" rel="noopener">Mở file bài tập</a></p>` : ''}${fileList(hw.files)}
+        ${!hw.text && !hw.link && !hw.files?.length ? html`<p class="muted">Thầy cô chưa đăng đề. Em chụp ảnh bài làm trên lớp / ở nhà để nộp nhé.</p>` : ''}`}</section>
+    ${sub?.note ? html`<section class="card"><h2>Nhận xét của thầy${graded ? html` · ${sub.score} điểm` : ''}</h2><div class="prose">${sub.note}</div></section>` : graded ? html`<section class="card"><h2>Điểm: ${sub.score}</h2></section>` : ''}
+    ${sub ? html`<section class="card"><h2>Bài đã nộp</h2><p class="muted">Lúc ${new Date(sub.submittedAt).toLocaleString('vi-VN')}${sub.late ? ' · nộp trễ' : ''}</p>${sub.answerText ? html`<div class="prose">${sub.answerText}</div>` : ''}${photoSlots(sub.photos)}</section>` : ''}
+    ${l.locked || graded ? '' : html`<section class="card"><h2>${sub ? 'Nộp lại (thay bài cũ)' : 'Nộp ảnh bài làm'}</h2>
+      <p class="muted">Chụp rõ cả tờ giấy, đủ sáng, thấy đủ 4 góc. Ảnh được quét sang đen trắng tự động.</p>
+      <label class="field">Ghi chú cho thầy (không bắt buộc)<textarea id="text" rows="3" maxlength="5000">${sub?.answerText ?? ''}</textarea></label>
+      ${photoInput}<div class="form-actions"><button class="btn primary" data-action="send">Nộp bài tập</button></div></section>`}`);
+  loadPhotos(view, onCleanup);
+  bindFiles(view, hw.files ?? [], onCleanup);
+  const tray = view.querySelector('#photoTray') ? photoTray(view.querySelector('#photoTray')) : null;
+  if (tray) onCleanup(tray.destroy);
+  bindActions(view, {
+    send: async (_, button) => {
+      if (tray.pending()) throw new Error('Còn ảnh đang quét hoặc chưa đạt (mờ, tối, thiếu góc). Hãy chụp lại hoặc bấm × để bỏ ảnh đó.');
+      const files = tray.files();
+      if (!files.length) throw new Error('Em cần tải ít nhất 1 ảnh bài làm.');
+      button.disabled = true;
+      button.textContent = 'Đang gửi…';
+      try {
+        const photos = await uploadPhotos(d.student.id, files, (n, t) => { button.textContent = `Đang tải ảnh ${n}/${t}…`; });
+        await client.rpc('submit_lesson_homework', { p_lesson: l.id, p_text: view.querySelector('#text').value.trim(), p_photos: photos });
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Nộp bài tập';
+      }
+      toast('Đã nộp bài tập về nhà.');
+      refresh();
+    },
   });
 }
 
@@ -318,6 +366,7 @@ export const studentRoutes = [
   { path: '', title: 'Trang của em', page: homePage, nav: '🏠' },
   { path: 'lessons', title: 'Lộ trình học', page: lessonsPage, nav: '📖' },
   { path: 'lessons/:id', title: 'Bài học', page: lessonPage },
+  { path: 'lessons/:id/homework', title: 'Bài tập về nhà', page: homeworkPage },
   { path: 'lessons/:id/:sectionId', title: 'Bài học', page: lessonPage },
   { path: 'materials', title: 'Học liệu', page: materialsPage, nav: '🗂️' },
   { path: 'assignments', title: 'Bài tập', page: assignmentsPage, nav: '✏️' },

@@ -100,3 +100,14 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Phòng máy đánh giá sai: khi **cùng một ảnh bị từ chối lần thứ 2**, thẻ ảnh có thêm nút "Vẫn dùng ảnh này" (vẫn được quét đen trắng).
 - Giới hạn: máy nhận tờ giấy là vùng sáng, ít màu. Giấy đặt trên nền trắng/sáng (bàn trắng, bàn phím trắng sát cạnh) thì không tách được giấy khỏi nền nên thường bị báo thiếu góc; học sinh nên đặt giấy trên mặt bàn sẫm hoặc có màu. Không tự cắt và nắn thẳng tờ giấy.
 - Ngưỡng nằm ở đầu file `src/domain/scan.js` (`LIMITS`); nếu bắt lỗi quá chặt hoặc quá lỏng thì chỉnh ở đó.
+
+## v6.0 — Xoay ảnh, mở tài liệu theo lớp, bài tập về nhà của buổi học
+
+**Chạy lại `supabase/schema.sql` trước** (thêm cột `openClassIds`, `homework` cho buổi học, bảng `lessonSubmissions`, hai hàm `set_lesson_open` và `submit_lesson_homework`).
+
+- **Xoay ảnh bài làm:** bấm vào ảnh học sinh nộp (bài tập, bài thi, bài tập về nhà) để mở khung xem ảnh: phóng to/thu nhỏ, xoay trái/phải/180°, chuyển ảnh trước-sau (phím ← →, R, L, +, −). Góc xoay được nhớ theo từng ảnh **trên máy đang dùng** và ảnh nhỏ trong trang cũng xoay theo; không đổi ảnh gốc trên máy chủ.
+- **Mở tài liệu theo lớp:** mỗi buổi học có ô tích "Mở tài liệu cho học sinh" theo từng lớp (trang chi tiết buổi học, hoặc nút "🔓 Mở tài liệu cho lớp" ở danh sách; giáo viên không phải chủ bài giảng vẫn mở được cho lớp mình). Lớp chưa được mở: học sinh thấy buổi học nhưng **không nhận được video, PDF, file bài tập** (máy chủ không gửi các trường này, không chỉ ẩn ở giao diện) và có biểu tượng 🔒. Ghi chú và câu hỏi trắc nghiệm của phần học không bị khóa.
+- **Bài tập về nhà của buổi học:** giáo viên (chủ bài giảng hoặc quản trị) tạo đề: nội dung có định dạng, link file, tệp đính kèm, hạn nộp (không bắt buộc). Học sinh (khi lớp được mở) xem đề rồi **chụp ảnh bài làm nộp lên** (ảnh được quét đen trắng, kiểm tra mờ/tối/thiếu góc như bài tập). Bắt buộc ít nhất 1 ảnh. Nộp lại được cho đến khi giáo viên chấm; quá hạn vẫn nộp được nhưng đánh dấu "nộp trễ".
+- **Chấm bài về nhà:** menu Bài giảng → buổi học → "Xem bài nộp": danh sách học sinh các lớp của bạn, ảnh (xoay được), điểm 0–10 và nhận xét. Học sinh thấy điểm và nhận xét.
+- Lộ trình của học sinh hiện trạng thái 🔒 và "Bài tập về nhà: đã nộp / chưa nộp".
+- Lưu ý: tệp đính kèm nằm trong kho `attach` mà học sinh đã đăng nhập đọc được nếu biết đường dẫn ngẫu nhiên; máy chủ không gửi đường dẫn đó cho lớp chưa được mở. Sao lưu/khôi phục dữ liệu trong Cài đặt chưa gồm bảng bài nộp về nhà.

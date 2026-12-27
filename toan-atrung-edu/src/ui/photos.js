@@ -2,6 +2,7 @@ import { html } from '../core/html.js';
 import { client, isCloud } from '../data/db.js';
 import { toast } from './components.js';
 import { checkQuality, toBlackWhite, outsideMap } from '../domain/scan.js';
+import { openPhotoViewer, rotatedUrl, getRotation } from './photoViewer.js';
 
 // Thu nhỏ ảnh trước khi tải lên để tiết kiệm dung lượng và 4G của học sinh.
 export async function compressImage(file, maxSide = 1600) {
@@ -93,18 +94,35 @@ export const photoSlots = (paths = []) => (paths.length
     : html`<a data-photo="${p}" target="_blank" rel="noopener">Ảnh ${i + 1}: đang tải…</a>`))}</div>` : '');
 
 // Ảnh nằm trong kho riêng tư nên phải tải kèm quyền đăng nhập rồi mới hiển thị.
+// Bấm vào ảnh mở khung xem ảnh: phóng to, xoay 4 chiều, chuyển ảnh. Góc xoay được nhớ theo từng ảnh.
 export function loadPhotos(root, onCleanup) {
   const urls = [];
   onCleanup(() => urls.forEach((u) => URL.revokeObjectURL(u)));
+  const gallery = []; // { id, url, link, img }
+  const paint = async (entry, deg) => {
+    const next = await rotatedUrl(entry.url, deg);
+    if (entry.shown && entry.shown !== entry.url) URL.revokeObjectURL(entry.shown);
+    entry.shown = next;
+    entry.img.src = next;
+  };
   root.querySelectorAll('[data-photo]').forEach(async (link) => {
     try {
       const url = URL.createObjectURL(await client.downloadPhoto(link.dataset.photo));
       urls.push(url);
       const img = new Image();
-      img.src = url;
       img.alt = 'Ảnh đính kèm';
+      const entry = { id: link.dataset.photo, url, link, img, shown: null };
+      gallery.push(entry);
+      await paint(entry, getRotation(entry.id));
+      link.removeAttribute('target');
       link.href = url;
+      link.title = 'Bấm để phóng to và xoay ảnh';
       link.replaceChildren(img);
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const list = gallery.filter((g) => root.contains(g.link) && g.link.closest('.photos') === link.closest('.photos'));
+        openPhotoViewer(list, Math.max(0, list.indexOf(entry)), { onRotate: (item, deg) => paint(item, deg) });
+      });
     } catch {
       link.textContent = 'Không tải được ảnh';
     }

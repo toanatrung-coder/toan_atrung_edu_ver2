@@ -198,6 +198,25 @@ alter table public.assignments add column if not exists files jsonb not null def
 alter table public.assignments drop constraint if exists assignments_files_ok;
 alter table public.assignments add constraint assignments_files_ok check (public.valid_task_files(files));
 
+-- v6.0: giáo viên mở tài liệu (video, PDF, bài tập) theo từng lớp; bài tập về nhà của buổi học + bài nộp ảnh của học sinh.
+alter table public.lessons add column if not exists "openClassIds" jsonb not null default '[]';
+alter table public.lessons add column if not exists homework jsonb not null default '{}';
+alter table public.lessons drop constraint if exists lessons_homework_ok;
+alter table public.lessons add constraint lessons_homework_ok check (
+  jsonb_typeof(homework) = 'object' and length(homework::text) < 12000
+  and public.valid_task_files(coalesce(homework -> 'files', '[]'))
+  and jsonb_typeof("openClassIds") = 'array');
+create table if not exists public."lessonSubmissions" (
+  id text primary key default gen_random_uuid()::text,
+  "lessonId" text not null references public.lessons(id) on delete cascade,
+  "studentId" text not null references public.students(id) on delete cascade,
+  "answerText" text not null default '', photos jsonb not null default '[]',
+  "submittedAt" timestamptz, late boolean not null default false,
+  score numeric, note text not null default '',
+  created_at timestamptz not null default now(),
+  unique ("lessonId", "studentId")
+);
+
 -- Chưa có quản trị: chọn giáo viên có tài khoản được tạo SỚM NHẤT.
 update public.teachers set role = 'admin'
  where not exists (select 1 from public.teachers where role = 'admin')
@@ -240,7 +259,7 @@ $$;
 do $$
 declare t text; p record;
 begin
-  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress','attendance','class_fees','payments'] loop
+  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress','lessonSubmissions','attendance','class_fees','payments'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
@@ -272,6 +291,8 @@ create policy mine on public.submissions for all to authenticated
 create policy mine on public."examResults" for all to authenticated
   using (public.my_exam("examId")) with check (public.my_exam("examId") and public.my_student("studentId"));
 create policy mine on public."lessonProgress" for all to authenticated using (public.my_student("studentId")) with check (public.my_student("studentId"));
+-- Bài nộp về nhà: giáo viên thấy học sinh thuộc lớp mình. Học sinh nộp qua submit_lesson_homework.
+create policy mine on public."lessonSubmissions" for all to authenticated using (public.my_student("studentId")) with check (public.my_student("studentId"));
 
 -- Thông báo chung: mọi giáo viên đọc, chỉ quản trị đăng / sửa.
 create policy read on public.notifications for select to authenticated using (public.is_teacher() and ("classId" = '' or public.my_class("classId")));
@@ -441,9 +462,9 @@ begin
 end $$;
 
 -- Bỏ đáp án trước khi gửi cho học sinh
-create or replace function public.public_sections(p_sections jsonb) returns jsonb
+create or replace function public.public_sections(p_sections jsonb, p_open boolean default true) returns jsonb
 language sql immutable set search_path = '' as $$
-  select coalesce(jsonb_agg(s.value || jsonb_build_object('questions',
+  select coalesce(jsonb_agg((case when p_open then s.value else s.value - 'video' - 'doc' end) || jsonb_build_object('questions',
     (select coalesce(jsonb_agg(q.value - 'answer' order by q.ordinality), '[]') from jsonb_array_elements(coalesce(s.value -> 'questions', '[]')) with ordinality q)) order by s.ordinality), '[]')
   from jsonb_array_elements(p_sections) with ordinality s
 $$;
@@ -475,7 +496,11 @@ begin
   return json_build_object(
     'student', json_build_object('id', me.id, 'code', me.code, 'name', me.name, 'email', me.email),
     'class', json_build_object('id', cls.id, 'name', cls.name, 'schedule', cls.schedule, 'room', cls.room, 'subject', cls.subject, 'grade', cls.grade),
-    'lessons', (select coalesce(json_agg(to_jsonb(l) || jsonb_build_object('sections', public.public_sections(l.sections)) order by l.position, l.created_at, l.id), '[]') from public.lessons l where l.status = 'published' and l."classIds" ? cls.id),
+    'lessons', (select coalesce(json_agg((to_jsonb(l) - 'openClassIds' - 'homework') || jsonb_build_object(
+        'sections', public.public_sections(l.sections, l."openClassIds" ? cls.id),
+        'locked', not (l."openClassIds" ? cls.id),
+        'homework', case when l."openClassIds" ? cls.id then l.homework else (l.homework - 'text' - 'link' - 'files') end) order by l.position, l.created_at, l.id), '[]') from public.lessons l where l.status = 'published' and l."classIds" ? cls.id),
+    'lessonSubmissions', (select coalesce(json_agg(x), '[]') from public."lessonSubmissions" x where x."studentId" = me.id),
     'progress', (select coalesce(json_agg(p), '[]') from public."lessonProgress" p where p."studentId" = me.id),
     'materials', (select coalesce(json_agg(m order by m.created_at desc), '[]') from public.materials m where m.grade = cls.grade and m.subject = cls.subject),
     'assignments', (select coalesce(json_agg(a order by a."dueDate" desc), '[]') from public.assignments a where a."classId" = cls.id and a.status = 'published'),
@@ -622,12 +647,46 @@ begin
   return json_build_object('total', v_total, 'correct', v_correct, 'percent', v_percent, 'best', v_best, 'done', v_done, 'results', v_results);
 end $$;
 
+-- Giáo viên mở / khóa tài liệu của một buổi học cho một lớp của mình (không cần là chủ bài giảng).
+create or replace function public.set_lesson_open(p_lesson text, p_class text, p_open boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_teacher() or not public.my_class(p_class) then raise exception 'Bạn chỉ được mở tài liệu cho lớp của mình.'; end if;
+  update public.lessons l set "openClassIds" =
+    (select coalesce(jsonb_agg(x.id), '[]') from (select distinct jsonb_array_elements_text(l."openClassIds") as id) x where x.id <> p_class)
+    || case when p_open then to_jsonb(array[p_class]) else '[]'::jsonb end
+  where l.id = p_lesson and l."classIds" ? p_class;
+  if not found then raise exception 'Buổi học này chưa được giao cho lớp đó.'; end if;
+end $$;
+
+-- Học sinh nộp ảnh bài tập về nhà của buổi học (làm lại được cho đến khi giáo viên chấm).
+create or replace function public.submit_lesson_homework(p_lesson text, p_text text, p_photos jsonb) returns json
+language plpgsql security definer set search_path = '' as $$
+declare me public.students; l public.lessons%rowtype; old public."lessonSubmissions"%rowtype; v_late boolean := false; v_due timestamptz;
+begin
+  me := public.require_student();
+  select * into l from public.lessons where id = p_lesson and status = 'published' and "classIds" ? me."classId";
+  if not found then raise exception 'Không tìm thấy buổi học.'; end if;
+  if not (l."openClassIds" ? me."classId") then raise exception 'Giáo viên chưa mở bài tập của buổi này.'; end if;
+  if jsonb_typeof(p_photos) <> 'array' or jsonb_array_length(p_photos) < 1 then raise exception 'Em cần tải ít nhất 1 ảnh bài làm.'; end if;
+  if length(coalesce(p_text, '')) > 5000 then raise exception 'Ghi chú quá dài.'; end if;
+  perform public.check_photos(p_photos, me.id);
+  select * into old from public."lessonSubmissions" where "lessonId" = p_lesson and "studentId" = me.id;
+  if found and old.score is not null then raise exception 'Bài đã được chấm, em không nộp lại được.'; end if;
+  begin v_due := nullif(l.homework ->> 'dueAt', '')::timestamptz; exception when others then v_due := null; end;
+  v_late := v_due is not null and now() > v_due;
+  insert into public."lessonSubmissions" ("lessonId", "studentId", "answerText", photos, "submittedAt", late)
+  values (p_lesson, me.id, coalesce(p_text, ''), p_photos, now(), v_late)
+  on conflict ("lessonId", "studentId") do update set "answerText" = excluded."answerText", photos = excluded.photos, "submittedAt" = now(), late = excluded.late;
+  return json_build_object('late', v_late, 'photos', jsonb_array_length(p_photos));
+end $$;
+
 do $$
 declare f record;
 begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = 'public'::regnamespace
     and p.proname in ('new_code','strip_answers','tf_ratio','is_teacher','current_student_id','who_am_i','set_student_pin','join_class','require_student','student_home','check_photos','submit_assignment','start_exam','submit_exam','public_sections','submit_section','is_admin','my_class','my_student','my_assignment','my_exam','guard_lesson_classes',
-      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','finish_exam','valid_task_files','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
+      'next_student_code','assign_lesson','valid_task_images','require_admin','admin_list_teachers','admin_add_teacher','admin_set_classes','admin_remove_teacher','save_push_subscription','remove_push_subscription','set_my_email','valid_exam_images','finish_exam','set_lesson_open','submit_lesson_homework','valid_task_files','log_exam_event','exam_alert_count','exam_alerts','exam_alerts_seen') loop
     execute format('revoke execute on function %s from public, anon', f.sig);
     execute format('grant execute on function %s to authenticated', f.sig);
   end loop;
@@ -830,8 +889,8 @@ begin
   return json_build_object('accepted', v_ok, 'photos', v_n);
 end $$;
 
-revoke execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb) from public, anon;
-grant execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb) to authenticated;
+revoke execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb), public.set_lesson_open(text, text, boolean), public.submit_lesson_homework(text, text, jsonb) from public, anon;
+grant execute on function public.valid_exam_images(jsonb), public.log_exam_event(text, text, text, int), public.exam_alert_count(), public.exam_alerts(), public.exam_alerts_seen(text), public.finish_exam(text, jsonb), public.set_lesson_open(text, text, boolean), public.submit_lesson_homework(text, text, jsonb) to authenticated;
 
 ------------------------------------------------------------------ Kho ảnh bài làm (riêng tư)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

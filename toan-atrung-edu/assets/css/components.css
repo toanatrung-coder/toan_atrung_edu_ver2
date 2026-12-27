@@ -251,3 +251,21 @@ body.exam-mode .exam-hide { display: none !important; }
 .tray-item.bad img { width: 76px; height: 104px; flex: none; opacity: .55; }
 .tray-item.bad .tray-num { left: 10px; bottom: 10px; }
 .tray-item.bad .tray-note { position: static; background: transparent; text-align: left; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: .8rem; padding: 0; color: #b71c1c; }
+
+/* v6.0: khung xem ảnh có xoay */
+.photos a[data-photo] img, .photos a img { cursor: zoom-in; }
+dialog.photo-viewer { width: min(96vw, 1100px); height: 92vh; max-width: none; padding: 0; border: 0; border-radius: 12px; display: flex; flex-direction: column; background: #111; color: #fff; }
+dialog.photo-viewer:not([open]) { display: none; }
+dialog.photo-viewer::backdrop { background: rgba(0,0,0,.7); }
+.pv-bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px; background: #1d1d1d; flex-wrap: wrap; }
+.pv-bar .spacer { flex: 1; }
+.pv-bar .btn { background: #333; color: #fff; border-color: #555; }
+.pv-stage { position: relative; flex: 1; min-height: 0; display: flex; }
+.pv-scroll { flex: 1; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 8px; }
+.pv-scroll img { max-width: none; height: auto; }
+.pv-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; border: 0; width: 44px; height: 70px; font-size: 2rem; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; border-radius: 8px; }
+.pv-nav.prev { left: 6px; } .pv-nav.next { right: 6px; }
+
+/* v6.0: khóa/mở tài liệu, bài tập về nhà */
+.lock-note { padding: 12px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f0d78a; color: #6b4e00; }
+.chip-check { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid #cfd8e3; border-radius: 999px; cursor: pointer; background: #fff; }

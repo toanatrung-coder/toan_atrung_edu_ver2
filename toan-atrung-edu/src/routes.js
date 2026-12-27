@@ -2,7 +2,7 @@ import { teachersPage } from './features/teachers.js';
 import { dashboardPage } from './features/dashboard.js';
 import { classesPage, classDetailPage } from './features/classes.js';
 import { studentsPage, studentDetailPage } from './features/students.js';
-import { lessonsPage, lessonDetailPage, lessonPreviewPage, progressPage } from './features/lessons.js';
+import { lessonsPage, lessonDetailPage, lessonPreviewPage, lessonHomeworkPage, progressPage } from './features/lessons.js';
 import { materialsPage } from './features/materials.js';
 import { assignmentsPage, assignmentDetailPage, assignmentReviewPage } from './features/assignments.js';
 import { examsPage, examDetailPage, takeExamPage, examReviewPage } from './features/exams.js';
@@ -23,6 +23,7 @@ export const routes = [
   { path: 'students/:id', title: 'Hồ sơ học sinh', page: studentDetailPage },
   { path: 'lessons', title: 'Bài giảng', page: lessonsPage, nav: '📖' },
   { path: 'lessons/:id', title: 'Nội dung bài giảng', page: lessonDetailPage },
+  { path: 'lessons/:id/homework', title: 'Bài nộp về nhà', page: lessonHomeworkPage, cloudOnly: true },
   { path: 'lessons/:id/preview', title: 'Xem thử', page: lessonPreviewPage },
   { path: 'lessons/:id/preview/:sectionId', title: 'Xem thử', page: lessonPreviewPage },
   { path: 'progress', title: 'Tiến độ học', page: progressPage },
