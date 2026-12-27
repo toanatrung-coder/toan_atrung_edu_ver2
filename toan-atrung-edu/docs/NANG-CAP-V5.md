@@ -95,8 +95,8 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 
 Áp dụng cho mọi nơi học sinh chụp/tải ảnh bài làm (bài tập và bước nộp ảnh của bài thi). Ảnh được xử lý ngay trên máy học sinh trước khi tải lên:
 - **Quét đen trắng** như app scan: chữ đen, giấy trắng, khử bóng đổ và dòng kẻ ô mờ; vùng nền bàn quanh tờ giấy tô trắng. Ảnh nhẹ hơn nên tải nhanh hơn.
-- **Từ chối và yêu cầu chụp lại** khi: ảnh mờ; quá tối / thiếu tương phản; bị cắt mất góc hoặc mép giấy (khi nhìn thấy nền bàn quanh giấy). Thẻ ảnh viền đỏ nêu lý do, có nút **Chụp lại** (thay đúng ảnh đó) hoặc × để bỏ.
+- **Từ chối và yêu cầu chụp lại** khi: ảnh mờ; quá tối / thiếu tương phản; không thấy rìa và đủ 4 góc tờ giấy (giấy tràn kín khung hoặc bị cắt mép/góc); tờ giấy quá nhỏ trong khung (chụp xa, nhiều đồ vật xung quanh). Thẻ ảnh viền đỏ nêu lý do, có nút **Chụp lại** (thay đúng ảnh đó) hoặc × để bỏ.
 - Chưa gửi/hoàn thành được khi còn ảnh chưa đạt (trừ lúc hết 2 phút của bài thi: bài tự hoàn thành với các ảnh đã đạt).
-- Phòng máy đánh giá sai: sau **3 lần** ảnh bị từ chối, thẻ ảnh có thêm nút "Vẫn dùng ảnh này" (vẫn được quét đen trắng).
-- Giới hạn: kiểm tra góc chỉ làm được khi thấy nền sẫm hơn giấy (bàn gỗ, bàn tối). Giấy đặt trên nền trắng/sáng thì chỉ kiểm tra mờ và tối. Không tự cắt và nắn thẳng tờ giấy.
+- Phòng máy đánh giá sai: khi **cùng một ảnh bị từ chối lần thứ 2**, thẻ ảnh có thêm nút "Vẫn dùng ảnh này" (vẫn được quét đen trắng).
+- Giới hạn: máy nhận tờ giấy là vùng sáng, ít màu. Giấy đặt trên nền trắng/sáng (bàn trắng, bàn phím trắng sát cạnh) thì không tách được giấy khỏi nền nên thường bị báo thiếu góc; học sinh nên đặt giấy trên mặt bàn sẫm hoặc có màu. Không tự cắt và nắn thẳng tờ giấy.
 - Ngưỡng nằm ở đầu file `src/domain/scan.js` (`LIMITS`); nếu bắt lỗi quá chặt hoặc quá lỏng thì chỉnh ở đó.

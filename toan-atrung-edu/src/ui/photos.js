@@ -115,7 +115,6 @@ export function loadPhotos(root, onCleanup) {
 // Ảnh chỉ được tải lên máy chủ khi bấm Nộp bài, nên xóa ở đây là xóa hẳn, không để lại gì trên máy chủ.
 export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài làm', onChange = () => {}, onPick = () => {} } = {}) {
   let items = []; // { state: 'busy' | 'ok' | 'bad', file, original, url, problems }
-  let rejects = 0; // số lần ảnh bị từ chối; từ lần thứ 3 cho phép "Vẫn dùng ảnh này" để không bị kẹt khi máy đánh giá sai
   root.classList.add('tray-wrap');
   root.innerHTML = '';
   const title = document.createElement('div'); title.className = 'tray-title';
@@ -153,7 +152,7 @@ export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài là
         const again = document.createElement('button'); again.type = 'button'; again.className = 'btn sm primary'; again.textContent = 'Chụp lại'; again.dataset.retake = '1';
         again.addEventListener('click', () => { retaking = it; onPick(); retake.click(); });
         note.append(msg, again);
-        if (rejects >= 3 && it.problems.every((p) => p.code !== 'read')) {
+        if (it.tries >= 2 && it.problems.every((p) => p.code !== 'read')) {
           const keep = document.createElement('button'); keep.type = 'button'; keep.className = 'btn sm'; keep.textContent = 'Vẫn dùng ảnh này'; keep.dataset.force = '1';
           keep.addEventListener('click', () => process(it, it.original, true));
           note.append(keep);
@@ -182,7 +181,8 @@ export function photoTray(root, { max = MAX_WORK_PHOTOS, label = 'Ảnh bài là
     if (result.ok) {
       revoke(it); it.file = result.blob; it.url = URL.createObjectURL(result.blob); it.state = 'ok'; it.problems = [];
     } else {
-      rejects += 1; it.state = 'bad'; it.problems = result.problems;
+      // từ lần bị từ chối thứ 2 của cùng một ảnh cho phép "Vẫn dùng ảnh này", tránh kẹt khi máy đánh giá sai
+      it.tries = (it.tries ?? 0) + 1; it.state = 'bad'; it.problems = result.problems;
     }
     draw(); onChange();
   }

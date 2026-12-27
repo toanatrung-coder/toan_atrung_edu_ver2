@@ -2,14 +2,16 @@
 // Hàm thuần trên dữ liệu RGBA (như ImageData) nên chạy được cả trong trình duyệt lẫn khi kiểm thử bằng Node.
 
 export const LIMITS = {
-  blur: 0.3,        // độ sắc nét tối thiểu (tỉ lệ độ dốc nét chữ / độ tương phản); thấp hơn là ảnh mờ
+  blur: 0.35,       // độ sắc nét tối thiểu (tỉ lệ độ dốc nét chữ / độ tương phản); thấp hơn là ảnh mờ
   dark: 95,         // vùng sáng nhất của ảnh phải sáng hơn mức này (0..255)
   contrast: 45,     // chênh lệch giữa vùng sáng và vùng tối phải lớn hơn mức này
   cornerPatch: 0.1, // ô kiểm tra góc: 10% cạnh ảnh
   sideBackground: 0.25,     // mép ảnh phải thấy nền ít nhất 25% chiều dài (chữ viết đậm có thể bị nhầm thành nền nên cần ngưỡng cao hơn góc)
   cornerBackground: 0.02, // góc phải có ít nhất 2% là nền (ngoài tờ giấy), nếu không coi là bị cắt mất góc
-  backgroundRatio: 0.55,    // điểm tối hơn 55% độ sáng của giấy được coi là nền (bàn gỗ, bàn tối); nền sáng gần giống giấy thì không phân biệt được
-  backgroundMinShare: 0.02, // phải thấy nền ít nhất 2% khung ảnh mới đủ căn cứ kiểm tra góc
+  paperRatio: 0.72,         // ô ảnh sáng ít nhất 72% độ sáng của giấy và ít màu thì có thể là giấy
+  paperSaturation: 0.28,    // độ đậm màu tối đa của giấy (mặt gỗ, vật có màu bị loại)
+  minOutside: 0.02,         // phải thấy nền quanh tờ giấy ít nhất 2% khung ảnh, không thì giấy tràn kín khung (không thấy rìa/góc)
+  minPageShare: 0.35,       // tờ giấy phải chiếm ít nhất 35% khung ảnh, nhỏ hơn là chụp quá xa, chữ không đọc được
 };
 
 const CORNER_NAMES = ['trên bên trái', 'trên bên phải', 'dưới bên trái', 'dưới bên phải'];
@@ -58,26 +60,44 @@ export function sharpness({ gray, w, h }) {
   return percentile(mags, 0.995) / range;
 }
 
-/** Tìm phần nền (bàn, mặt gỗ…) lộ ra quanh tờ giấy: điểm tối hơn hẳn mức sáng của giấy. Trả về null nếu không thấy nền nào (không đủ căn cứ để biết giấy có bị cắt không). */
+/** Tìm tờ giấy: vùng sáng, ít màu (không phải gỗ, không phải bàn sẫm) liên thông lớn nhất. Phần nền là mọi thứ nối với rìa ảnh mà không thuộc tờ giấy
+ * (chữ viết và hình vẽ nằm trong tờ giấy nên vẫn tính là giấy). Trả về null nếu không nhận ra tờ giấy. */
 export function backgroundMap(rgba, w, h) {
-  const { gray, w: mw, h: mh } = toGray(rgba, w, h, 160);
+  const k = Math.max(1, Math.floor(Math.max(w, h) / 160));
+  const mw = Math.floor(w / k), mh = Math.floor(h / k);
+  const gray = new Float32Array(mw * mh), sat = new Float32Array(mw * mh);
+  for (let y = 0; y < mh; y += 1) for (let x = 0; x < mw; x += 1) {
+    let r = 0, g = 0, b = 0;
+    for (let dy = 0; dy < k; dy += 1) { let i = ((y * k + dy) * w + x * k) * 4; for (let dx = 0; dx < k; dx += 1, i += 4) { r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; } }
+    const n = k * k; r /= n; g /= n; b /= n;
+    gray[y * mw + x] = r * 0.299 + g * 0.587 + b * 0.114;
+    const mx = Math.max(r, g, b);
+    sat[y * mw + x] = mx > 0 ? (mx - Math.min(r, g, b)) / mx : 0;
+  }
   const paper = percentile(gray, 0.9);
   if (paper < 120) return null; // ảnh quá tối, đã báo lỗi tối ở chỗ khác
-  const bg = new Uint8Array(gray.length);
-  let n = 0;
-  for (let i = 0; i < gray.length; i += 1) if (gray[i] < paper * LIMITS.backgroundRatio) { bg[i] = 1; n += 1; }
-  if (n / gray.length < LIMITS.backgroundMinShare) return null;
-  return { bg, w: mw, h: mh };
-}
-
-/** Phần nền nằm ngoài tờ giấy (vùng nền nối với rìa ảnh), nở thêm 1 ô để phủ cả viền giấy. Dùng để tô trắng khi quét. Null nếu không thấy nền. */
-export function outsideMap(rgba, w, h) {
-  const map = backgroundMap(rgba, w, h);
-  if (!map) return null;
-  const { bg, w: mw, h: mh } = map;
-  const out = new Uint8Array(bg.length);
+  const like = new Uint8Array(gray.length);
+  for (let i = 0; i < gray.length; i += 1) like[i] = gray[i] >= paper * LIMITS.paperRatio && sat[i] < LIMITS.paperSaturation ? 1 : 0;
+  const label = new Int32Array(gray.length);
+  let bestLabel = 0, bestSize = 0, cur = 0;
   const stack = [];
-  const push = (p) => { if (bg[p] && !out[p]) { out[p] = 1; stack.push(p); } };
+  for (let st = 0; st < like.length; st += 1) {
+    if (!like[st] || label[st]) continue;
+    cur += 1; let size = 0; stack.push(st); label[st] = cur;
+    while (stack.length) {
+      const p = stack.pop(); size += 1;
+      const x = p % mw, y = (p - x) / mw;
+      if (x > 0 && like[p - 1] && !label[p - 1]) { label[p - 1] = cur; stack.push(p - 1); }
+      if (x < mw - 1 && like[p + 1] && !label[p + 1]) { label[p + 1] = cur; stack.push(p + 1); }
+      if (y > 0 && like[p - mw] && !label[p - mw]) { label[p - mw] = cur; stack.push(p - mw); }
+      if (y < mh - 1 && like[p + mw] && !label[p + mw]) { label[p + mw] = cur; stack.push(p + mw); }
+    }
+    if (size > bestSize) { bestSize = size; bestLabel = cur; }
+  }
+  if (bestSize < gray.length * 0.08) return null;
+  // nền = ô không thuộc tờ giấy mà nối được với rìa ảnh
+  const outside = new Uint8Array(gray.length);
+  const push = (p) => { if (label[p] !== bestLabel && !outside[p]) { outside[p] = 1; stack.push(p); } };
   for (let x = 0; x < mw; x += 1) { push(x); push((mh - 1) * mw + x); }
   for (let y = 0; y < mh; y += 1) { push(y * mw); push(y * mw + mw - 1); }
   while (stack.length) {
@@ -87,6 +107,16 @@ export function outsideMap(rgba, w, h) {
     if (y > 0) push(p - mw);
     if (y < mh - 1) push(p + mw);
   }
+  let out = 0;
+  for (let i = 0; i < outside.length; i += 1) out += outside[i];
+  return { bg: outside, w: mw, h: mh, outsideShare: out / outside.length, pageShare: 1 - out / outside.length };
+}
+
+/** Phần nền nằm ngoài tờ giấy (vùng nền nối với rìa ảnh), nở thêm 1 ô để phủ cả viền giấy. Dùng để tô trắng khi quét. Null nếu không thấy nền. */
+export function outsideMap(rgba, w, h) {
+  const map = backgroundMap(rgba, w, h);
+  if (!map) return null;
+  const { bg: out, w: mw, h: mh } = map;
   const grown = new Uint8Array(out);
   for (let y = 0; y < mh; y += 1) for (let x = 0; x < mw; x += 1) {
     if (out[y * mw + x]) continue;
@@ -132,12 +162,22 @@ export function checkQuality(rgba, w, h) {
   if (hi < LIMITS.dark) problems.push({ code: 'dark', message: 'Ảnh quá tối, hãy chụp ở nơi đủ sáng.' });
   else if (hi - lo < LIMITS.contrast) problems.push({ code: 'flat', message: 'Ảnh không rõ chữ (thiếu tương phản), hãy chụp lại gần và đủ sáng hơn.' });
   else if (metrics.sharpness < LIMITS.blur) problems.push({ code: 'blur', message: 'Ảnh bị mờ, hãy giữ chắc tay, chờ máy lấy nét rồi chụp lại.' });
-  const cut = cutCorners(rgba, w, h);
-  const sides = cutSides(rgba, w, h);
-  metrics.cutCorners = cut; metrics.cutSides = sides;
-  if (cut.length || sides.length) {
-    const where = [...cut.map((i) => `góc ${CORNER_NAMES[i]}`), ...sides.map((i) => `mép ${SIDE_NAMES[i]}`)].join(', ');
-    problems.push({ code: 'corner', message: `Ảnh bị cắt mất phần giấy (${where}). Hãy chụp lùi ra để thấy đủ 4 góc tờ giấy.` });
+  const tooDark = problems.some((x) => x.code === 'dark' || x.code === 'flat');
+  const map = tooDark ? null : backgroundMap(rgba, w, h); // ảnh đã tối/mờ thì khỏi bàn tới giấy
+  metrics.pageShare = map ? map.pageShare : null;
+  if (tooDark) { /* ảnh tối thì không xét giấy */ } else if (!map) {
+    problems.push({ code: 'nopage', message: 'Không nhận ra tờ giấy trong ảnh. Đặt tờ giấy lên mặt bàn khác màu, chụp rõ cả tờ.' });
+  } else if (map.outsideShare < LIMITS.minOutside) {
+    problems.push({ code: 'corner', message: 'Không thấy rìa và 4 góc tờ giấy (ảnh bị cắt hoặc giấy tràn kín khung). Hãy chụp lùi ra để thấy đủ 4 góc tờ giấy và một chút mặt bàn xung quanh.' });
+  } else if (map.pageShare < LIMITS.minPageShare) {
+    problems.push({ code: 'far', message: 'Tờ giấy quá nhỏ trong ảnh (chụp quá xa hoặc có nhiều đồ vật xung quanh). Hãy chụp gần hơn, để tờ giấy chiếm phần lớn khung hình và thấy đủ 4 góc.' });
+  } else {
+    const cut = cutCorners(rgba, w, h), sides = cutSides(rgba, w, h);
+    metrics.cutCorners = cut; metrics.cutSides = sides;
+    if (cut.length || sides.length) {
+      const where = [...cut.map((i) => `góc ${CORNER_NAMES[i]}`), ...sides.map((i) => `mép ${SIDE_NAMES[i]}`)].join(', ');
+      problems.push({ code: 'corner', message: `Ảnh bị cắt mất phần giấy (${where}). Hãy chụp lùi ra để thấy đủ 4 góc tờ giấy.` });
+    }
   }
   return { ok: problems.length === 0, problems, metrics };
 }
