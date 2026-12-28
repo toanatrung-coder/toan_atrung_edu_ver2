@@ -18,7 +18,7 @@ function sheet(s, notes) {
   const key = `${s.month}:${s.student.id}`;
   const remaining = Math.max(s.owed, 0);
   return html`<article class="fee-sheet" data-key="${key}">
-    <header class="fee-head"><img src="assets/img/logo.png" alt="" width="44" height="44"><div><small>${PAY_INFO.center}</small><h2>PHIẾU HỌC PHÍ</h2><span>${monthLabel(s.month)}</span></div></header>
+    <header class="fee-head"><img src="assets/img/logo.png" alt="" width="52" height="52"><div><small>${PAY_INFO.center}</small><h2>PHIẾU HỌC PHÍ</h2><span>${monthLabel(s.month)}</span></div></header>
     <dl class="fee-rows">
       <div><dt>Học sinh</dt><dd class="fee-name">${s.student.name}</dd></div>
       <div><dt>Lớp</dt><dd>${s.className}</dd></div>
@@ -30,10 +30,9 @@ function sheet(s, notes) {
     ${s.days.length ? html`<div class="fee-days"><small>NGÀY ĐI HỌC</small><div>${s.days.map((d) => html`<span class="${d.late ? 'late' : ''}">${d.date.slice(8)}/${d.date.slice(5, 7)}${d.late ? ' (trễ)' : ''}</span>`)}</div></div>` : ''}
     <div class="fee-note ${notes[key] ? '' : 'empty'}"><small>— NHẬN XÉT —</small>
       <textarea rows="2" data-note="${key}" placeholder="Nhận xét (không bắt buộc, chỉ in nếu có nội dung)" aria-label="Nhận xét cho ${s.student.name}">${notes[key] ?? ''}</textarea></div>
-    ${remaining > 0 || s.paid === 0 ? html`<div class="fee-pay"><small>MÃ THANH TOÁN</small><div class="fee-pay-row">
-      <img src="${PAY_INFO.qr}" alt="Mã QR chuyển khoản ${PAY_INFO.bank}" class="fee-qr">
-      <div class="fee-pay-text"><div class="fee-bank"><b>${PAY_INFO.bank}</b><br>STK: <b>${PAY_INFO.accountNumber}</b><br>${PAY_INFO.accountName}${PAY_INFO.branch ? html`<br>${PAY_INFO.branch}` : ''}</div>
-      <div class="fee-memo">Số tiền:<br><b class="amt">${formatMoney(remaining || s.due)}</b><br>Nội dung CK:<br><b>${transferNote(s.student, s.month)}</b></div></div></div></div>`
+    ${remaining > 0 || s.paid === 0 ? html`<div class="fee-pay"><small>MÃ THANH TOÁN</small><img src="${PAY_INFO.qr}" alt="Mã QR chuyển khoản ${PAY_INFO.bank}" class="fee-qr">
+      <div class="fee-qr-name">${PAY_INFO.accountName}</div>
+      <div class="fee-memo">Số tiền: <b class="amt">${formatMoney(remaining || s.due)}</b> · Nội dung CK: <b>${transferNote(s.student, s.month)}</b></div></div>`
       : html`<div class="fee-pay done"><b>Cảm ơn phụ huynh, học phí tháng này đã được thanh toán đủ.</b></div>`}
   </article>`;
 }

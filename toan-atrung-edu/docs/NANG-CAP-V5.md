@@ -117,7 +117,7 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 **Không đổi cơ sở dữ liệu → KHÔNG cần chạy schema.sql.** Chỉ tải nội dung gói lên `toan-atrung-edu` (đừng ghi đè `config.js`) rồi Ctrl+F5.
 
 - Vào **Học phí** (chỉ admin) → chọn tháng → bấm **🖨 In phiếu học phí** (cả lớp/cả trung tâm) hoặc **In phiếu** ở từng dòng học sinh.
-- Mỗi phiếu: tên, lớp, học phí/buổi, số buổi (tính từ Điểm danh: có mặt + đi trễ), tổng học phí, đã đóng/còn phải đóng, các ngày đi học, ô **Nhận xét** và **mã QR Vietcombank** kèm số tiền, nội dung chuyển khoản (vd. `HOC PHI T4 VO MUOI HS001`).
+- Mỗi phiếu: tên, lớp, học phí/buổi, số buổi (tính từ Điểm danh: có mặt + đi trễ), tổng học phí, đã đóng/còn phải đóng, các ngày đi học, ô **Nhận xét** và **mã QR lớn** (chỉ có mã QR, tên chủ tài khoản, số tiền và nội dung chuyển khoản vd. `HOC PHI T4 VO MUOI HS001`). Màu navy/vàng/xanh và font Segoe UI giống giao diện QUANG TRUNG EDUCATION, logo ở góc trái tiêu đề.
 - Khổ giấy: **A5 (1 phiếu/trang)** hoặc **A4 (2 phiếu/trang)**. Khi in nhớ bật **Background graphics / Đồ họa nền** để hiện màu; có thể chọn "Lưu dạng PDF".
 - Học sinh không có buổi nào và chưa đóng gì trong tháng sẽ không có phiếu. Học sinh đã đóng đủ: phiếu hiện lời cảm ơn thay vì QR.
 - **Nhận xét** lưu trong trình duyệt của admin (localStorage), không lưu lên Supabase; chỉ in nếu có nội dung.

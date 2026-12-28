@@ -304,7 +304,6 @@ dialog.photo-viewer::backdrop { background: rgba(0,0,0,.7); }
 .fee-memo { font-size: .85em; margin-top: 2px; }
 .fee-pay.done { padding: 14px 0; color: #2e7d6e; }
 .paper-a4 .fee-sheet { min-height: 140mm; font-size: 9.5pt; }
-.paper-a4 .fee-qr { height: 28mm; width: auto; }
 @media print {
   body { background: #fff !important; }
   .no-print, .sidebar, header:not(.fee-head), #nav, .topbar, .menu-btn, .toasts { display: none !important; }
@@ -339,3 +338,31 @@ dialog.photo-viewer::backdrop { background: rgba(0,0,0,.7); }
   .paper-a4 .fee-days span { padding: 1px 6px; }
 }
 @media print { .paper-a4 .fee-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; } }
+
+/* v6.1b: đồng bộ màu/font thương hiệu, logo bên trái, QR lớn */
+.fee-sheet { font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif; color: #172033; }
+.fee-head { background: #0c2252; border-bottom: 4px solid #f5b81c; position: relative; }
+.fee-head img { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); }
+.fee-head small { color: #f5b81c; }
+.fee-total { background: #e8eefd; border-color: #1d4ed8; }
+.fee-total strong, .fee-memo .amt, .fee-pay small, .fee-pay.done { color: #1d4ed8; }
+.fee-days span { background: #e8eefd; border-color: #b9c9f3; }
+.fee-days span.late { background: #fdf0da; border-color: #f5b81c; }
+.fee-note small { color: #96590a; }
+.fee-note textarea { background: #fdf0da; border-color: #f5b81c; }
+.fee-qr { height: auto; width: 82mm; max-width: 100%; border: 0; padding: 0; margin: 4px auto; }
+.fee-pay-row { display: block; }
+.fee-memo { font-size: .95em; }
+@media print {
+  .paper-a5 .fee-qr { width: 80mm; }
+  .paper-a4 .fee-qr { width: 52mm; }
+}
+.fee-qr-name { font-weight: 700; color: #0c2252; letter-spacing: .03em; }
+@media print { .paper-a5 .fee-qr { width: 68mm; } .paper-a4 .fee-qr { width: 44mm; } }
+@media print {
+  .paper-a5 .fee-qr { width: 58mm; } .paper-a4 .fee-qr { width: 34mm; }
+  .paper-a5 .fee-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; }
+  .paper-a4 .fee-days { margin: 2px 16px; } .paper-a4 .fee-pay small { display: none; }
+  .paper-a4 .fee-note small { display: none; }
+}
+@media print { .paper-a5 .fee-qr { width: 50mm; } .paper-a5 .fee-note textarea { min-height: 10mm; } .paper-a5 .fee-pay { margin: 4px 16px; } }
