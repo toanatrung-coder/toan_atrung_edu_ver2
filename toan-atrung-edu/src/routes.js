@@ -11,6 +11,7 @@ import { notificationsPage } from './features/notifications.js';
 import { settingsPage } from './features/settings.js';
 import { attendancePage } from './features/attendance.js';
 import { tuitionPage } from './features/tuition.js';
+import { tuitionPrintPage } from './features/tuitionPrint.js';
 import { examEditorPage } from './features/examEditor.js';
 import { examAlertsPage } from './features/examAlerts.js';
 
@@ -30,6 +31,7 @@ export const routes = [
   { path: 'materials', title: 'Kho học liệu', page: materialsPage, nav: '🗂️' },
   { path: 'attendance', title: 'Điểm danh', page: attendancePage, nav: '✅' },
   { path: 'tuition', title: 'Học phí', page: tuitionPage, nav: '💰', adminOnly: true },
+  { path: 'tuition/print', title: 'In phiếu học phí', page: tuitionPrintPage, adminOnly: true },
   { path: 'assignments', title: 'Bài tập', page: assignmentsPage, nav: '✏️' },
   { path: 'assignments/:id', title: 'Chấm bài tập', page: assignmentDetailPage },
   { path: 'assignments/:id/review/:studentId', title: 'Bài nộp', page: assignmentReviewPage },

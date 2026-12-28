@@ -33,18 +33,24 @@ export async function tuitionPage(view, { refresh }) {
       <div class="stat"><span>Còn lại</span><strong>${formatMoney(total.due - total.paid)}</strong></div>
     </div>
     <section class="card"><div class="toolbar"><h2 style="margin:0">Học phí theo học sinh</h2><span class="spacer"></span>
-      <input type="month" id="month" value="${selected}" aria-label="Tháng"><button class="btn" data-action="csv">Xuất CSV</button></div>
+      <input type="month" id="month" value="${selected}" aria-label="Tháng"><button class="btn primary" data-action="printAll">🖨 In phiếu học phí</button><button class="btn" data-action="csv">Xuất CSV</button></div>
       ${table(['Học sinh', 'Lớp', 'Buổi tính tiền', 'Phải đóng', 'Đã đóng', 'Còn lại', ''], rows.map((r) => html`<tr>
         <td>${r.student.name}<br><small class="muted">${r.student.code}</small></td><td>${names.get(r.student.classId) ?? '—'}</td>
         <td>${r.sessions}<br><small class="muted">${r.present} có mặt · ${r.late} trễ · ${r.excused + r.absent} vắng</small></td>
         <td>${formatMoney(r.due)}</td><td>${formatMoney(r.paid)}</td><td>${formatMoney(Math.max(r.owed, 0))} ${stateBadge(r)}</td>
-        <td><button class="btn sm primary" data-action="pay" data-id="${r.student.id}">Thu tiền</button></td></tr>`), 'Chưa có học sinh.')}</section>
+        <td><button class="btn sm primary" data-action="pay" data-id="${r.student.id}">Thu tiền</button> <button class="btn sm" data-action="printOne" data-id="${r.student.id}">In phiếu</button></td></tr>`), 'Chưa có học sinh.')}</section>
     <section class="card"><h2>Các khoản đã thu trong tháng</h2>
       ${table(['Ngày thu', 'Học sinh', 'Số tiền', 'Hình thức', 'Ghi chú', ''], monthPayments.map((p) => html`<tr><td>${formatDate(p.paidAt)}</td><td>${students.find((s) => s.id === p.studentId)?.name ?? '—'}</td>
         <td>${formatMoney(p.amount)}</td><td>${METHOD[p.method]}</td><td>${p.note || '—'}</td><td><button class="btn sm danger" data-action="delpay" data-id="${p.id}">Xóa</button></td></tr>`), 'Chưa thu khoản nào trong tháng này.')}</section>`);
 
   view.querySelector('#month').addEventListener('change', (e) => { if (e.target.value) { keep(e.target.value); refresh(); } });
+  const openPrint = (extra) => {
+    try { sessionStorage.setItem('qt:print', JSON.stringify({ month: selected, classId: '', studentId: '', paper: 'a5', ...extra })); } catch { /* bỏ qua */ }
+    location.hash = '#/tuition/print';
+  };
   bindActions(view, {
+    printAll: () => openPrint({}),
+    printOne: (id) => openPrint({ studentId: id }),
     fee: (id) => formModal({
       title: `Giá mỗi buổi — ${names.get(id)}`, values: { fee: feeOf(id) },
       fields: [{ name: 'fee', label: 'Giá mỗi buổi (đồng)', type: 'number', min: 0, step: 1000, required: true, full: true }],

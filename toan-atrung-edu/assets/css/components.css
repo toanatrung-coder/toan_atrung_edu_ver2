@@ -269,3 +269,73 @@ dialog.photo-viewer::backdrop { background: rgba(0,0,0,.7); }
 /* v6.0: khóa/mở tài liệu, bài tập về nhà */
 .lock-note { padding: 12px 14px; border-radius: 10px; background: #fff7e0; border: 1px solid #f0d78a; color: #6b4e00; }
 .chip-check { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid #cfd8e3; border-radius: 999px; cursor: pointer; background: #fff; }
+
+/* v6.1: phiếu học phí */
+.fee-sheets { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.fee-sheet { width: 148mm; min-height: 200mm; background: #fff; border: 1px solid #d8e2e0; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; font-size: 11pt; color: #1f3b38; }
+.fee-head { background: #6fb3a8; color: #fff; text-align: center; padding: 10px 12px; display: flex; align-items: center; gap: 12px; justify-content: center; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fee-head img { background: #fff; border-radius: 50%; padding: 2px; }
+.fee-head small { letter-spacing: .14em; font-size: .75em; display: block; }
+.fee-head h2 { margin: 2px 0; font-size: 1.7em; letter-spacing: .04em; color: #fff; }
+.fee-head span { font-size: .95em; }
+.fee-rows { margin: 8px 16px 0; }
+.fee-rows > div { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #d5dcdb; }
+.fee-rows dt, .fee-rows dd { margin: 0; }
+.fee-rows dd { font-weight: 600; }
+.fee-rows .fee-name { font-size: 1.15em; }
+.fee-total { margin: 10px 16px 6px; text-align: center; border: 2px solid #b8dcd6; background: #eaf5f3; border-radius: 12px; padding: 8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fee-total small { display: block; letter-spacing: .04em; }
+.fee-total strong { font-size: 1.9em; color: #2e7d6e; }
+.fee-paid { margin-top: 4px; font-size: .9em; }
+.fee-days { margin: 4px 16px; text-align: center; }
+.fee-days small { display: block; color: #667; letter-spacing: .05em; margin-bottom: 4px; }
+.fee-days span { display: inline-block; margin: 2px; padding: 2px 8px; border: 1px solid #b8dcd6; background: #eaf5f3; border-radius: 6px; font-size: .88em; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fee-days span.late { border-color: #e6c56a; background: #fff7dc; }
+.fee-note { margin: 6px 16px; text-align: center; }
+.fee-note small { color: #8a6d1d; letter-spacing: .05em; }
+.fee-note textarea { width: 100%; box-sizing: border-box; border: 1px solid #ecd98e; background: #fffbea; border-radius: 10px; padding: 6px 10px; font: inherit; resize: vertical; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.fee-pay { margin: 6px 16px 8px; text-align: center; }
+.fee-pay small { display: block; color: #2e7d6e; letter-spacing: .05em; }
+.fee-pay-row { display: flex; gap: 10px; align-items: center; justify-content: center; text-align: left; }
+.fee-pay-text { display: flex; flex-direction: column; gap: 6px; }
+.fee-memo .amt { font-size: 1.2em; color: #2e7d6e; }
+.fee-qr { height: 46mm; width: auto; flex: none; margin: 4px auto; display: block; border: 1px dashed #6fb3a8; border-radius: 8px; padding: 4px; }
+.fee-bank { font-size: .85em; }
+.fee-memo { font-size: .85em; margin-top: 2px; }
+.fee-pay.done { padding: 14px 0; color: #2e7d6e; }
+.paper-a4 .fee-sheet { min-height: 140mm; font-size: 9.5pt; }
+.paper-a4 .fee-qr { height: 28mm; width: auto; }
+@media print {
+  body { background: #fff !important; }
+  .no-print, .sidebar, header:not(.fee-head), #nav, .topbar, .menu-btn, .toasts { display: none !important; }
+  main, #view { margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; }
+  .fee-sheets { display: block; }
+  .fee-sheet { border: 0; border-radius: 0; width: 100%; page-break-after: always; break-after: page; }
+  .paper-a5 .fee-sheet { min-height: 0; height: 194mm; overflow: hidden; }
+  .paper-a5 .fee-rows > div { padding: 4px 0; }
+  .paper-a4 .fee-sheet { min-height: 0; height: 137mm; overflow: hidden; page-break-after: auto; break-after: auto; margin-bottom: 4mm; }
+  .paper-a4 .fee-sheet:nth-child(2n) { page-break-after: always; break-after: page; }
+  .fee-sheet:last-child { page-break-after: auto; break-after: auto; }
+  .fee-note.empty { display: none; }
+  .fee-note textarea { border-color: transparent; resize: none; overflow: hidden; }
+}
+
+@media print {
+  .paper-a5 .fee-head { padding: 7px 10px; }
+  .paper-a5 .fee-total { margin: 6px 16px 4px; }
+  .paper-a5 .fee-note textarea { min-height: 14mm; }
+  .paper-a4 .fee-head { padding: 4px 10px; }
+  .paper-a4 .fee-head h2 { font-size: 1.3em; margin: 0; }
+  .paper-a4 .fee-head img { width: 30px; height: 30px; }
+  .paper-a4 .fee-rows { margin-top: 2px; }
+  .paper-a4 .fee-rows > div { padding: 2px 0; }
+  .paper-a4 .fee-total { margin: 4px 16px; padding: 4px; }
+  .paper-a4 .fee-note textarea { min-height: 9mm; }
+  .paper-a4 .fee-pay { margin: 4px 16px; }
+}
+@media print {
+  .paper-a4 .fee-sheet:last-child, .paper-a4 .fee-sheet:nth-child(2n):last-child { page-break-after: auto; break-after: auto; }
+  .paper-a4 .fee-sheet { margin-bottom: 2mm; }
+  .paper-a4 .fee-days span { padding: 1px 6px; }
+}
+@media print { .paper-a4 .fee-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: 14px; } }

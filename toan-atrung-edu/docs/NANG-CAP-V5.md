@@ -111,3 +111,14 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - **Chấm bài về nhà:** menu Bài giảng → buổi học → "Xem bài nộp": danh sách học sinh các lớp của bạn, ảnh (xoay được), điểm 0–10 và nhận xét. Học sinh thấy điểm và nhận xét.
 - Lộ trình của học sinh hiện trạng thái 🔒 và "Bài tập về nhà: đã nộp / chưa nộp".
 - Lưu ý: tệp đính kèm nằm trong kho `attach` mà học sinh đã đăng nhập đọc được nếu biết đường dẫn ngẫu nhiên; máy chủ không gửi đường dẫn đó cho lớp chưa được mở. Sao lưu/khôi phục dữ liệu trong Cài đặt chưa gồm bảng bài nộp về nhà.
+
+## v6.1 – In phiếu học phí cho từng học sinh (kèm mã QR)
+
+**Không đổi cơ sở dữ liệu → KHÔNG cần chạy schema.sql.** Chỉ tải nội dung gói lên `toan-atrung-edu` (đừng ghi đè `config.js`) rồi Ctrl+F5.
+
+- Vào **Học phí** (chỉ admin) → chọn tháng → bấm **🖨 In phiếu học phí** (cả lớp/cả trung tâm) hoặc **In phiếu** ở từng dòng học sinh.
+- Mỗi phiếu: tên, lớp, học phí/buổi, số buổi (tính từ Điểm danh: có mặt + đi trễ), tổng học phí, đã đóng/còn phải đóng, các ngày đi học, ô **Nhận xét** và **mã QR Vietcombank** kèm số tiền, nội dung chuyển khoản (vd. `HOC PHI T4 VO MUOI HS001`).
+- Khổ giấy: **A5 (1 phiếu/trang)** hoặc **A4 (2 phiếu/trang)**. Khi in nhớ bật **Background graphics / Đồ họa nền** để hiện màu; có thể chọn "Lưu dạng PDF".
+- Học sinh không có buổi nào và chưa đóng gì trong tháng sẽ không có phiếu. Học sinh đã đóng đủ: phiếu hiện lời cảm ơn thay vì QR.
+- **Nhận xét** lưu trong trình duyệt của admin (localStorage), không lưu lên Supabase; chỉ in nếu có nội dung.
+- Đổi tài khoản/QR: sửa `PAY_INFO` trong `src/domain/feeSheet.js` và thay ảnh `assets/img/qr-hoc-phi.jpg`. QR hiện là QR tĩnh (không kèm số tiền), người chuyển nhập số tiền theo phiếu.
