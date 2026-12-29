@@ -127,3 +127,14 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Bố cục theo mẫu: tiêu đề + số buổi tính phí, thanh thông tin (học sinh, học phí/buổi, số buổi, lớp), **Các buổi học** (thứ, ngày; buổi nghỉ hiện nét đứt "không tính"), **Chi tiết học phí** kèm khung QR, **Nhận xét học tập**, **Lộ trình sắp tới**, Lịch học (suy ra từ các thứ đã học), Học phí cơ bản.
 - Mỗi học sinh 1 phiếu/trang, khổ A4 (mặc định) hoặc A5 (thu nhỏ). Nhận xét và lộ trình lưu trên trình duyệt admin.
 - Muốn in SĐT ở góc phải: điền `phone` trong `PAY_INFO` (`src/domain/feeSheet.js`). Hệ thống chưa lưu giờ học nên chưa có cột giờ học / số giờ.
+
+## v6.2 – Bảng viết (QT Digital Teaching Workspace, Phase 1)
+
+**Cần chạy `supabase/schema.sql` mới trong SQL Editor trước** (thêm bảng `boards`, không đụng dữ liệu cũ), rồi tải nội dung gói lên `toan-atrung-edu` (không ghi đè `config.js`) và Ctrl+F5.
+
+- Mục **🖍️ Bảng viết** trên sidebar: thư viện bài giảng (theo môn → thư mục), tạo mới, mở tệp `.qtboard.json`, xóa.
+- Soạn: bút, tẩy (cắt nét), chọn/di chuyển, kéo vùng nhìn, laser; 8 màu + màu tùy ý, 4 độ dày; zoom, Undo/Redo; nhiều trang (thêm, nhân đôi, xóa, kéo-thả đổi thứ tự); 5 mẫu giấy + khung tiêu đề; dán ảnh/văn bản (Ctrl+V); chèn ảnh từ tệp.
+- Lưu lên máy chủ; tự lưu bản nháp trong trình duyệt và hỏi khôi phục; cảnh báo khi rời bài chưa lưu.
+- Xuất PNG (trang hiện tại), PDF (tất cả trang), project `.qtboard.json`.
+- Phím tắt: P bút, E tẩy, V chọn, H kéo, L laser, Ctrl+Z/Y, Ctrl+S, Ctrl+C/X/V, Delete, PageUp/PageDown, 0 = về 100%.
+- Tài liệu: `docs/teaching-workspace/` (khảo sát, truy vết yêu cầu, báo cáo kiểm thử). **Chưa làm** (các Phase sau): hình học, đồ thị/bảng biến thiên, máy tính, nhập PDF/DOCX, rèm che, đồng hồ, web nhúng, ghi hình, đổi kích thước/xoay đối tượng.

@@ -13,6 +13,7 @@ import { attendancePage } from './features/attendance.js';
 import { tuitionPage } from './features/tuition.js';
 import { tuitionPrintPage } from './features/tuitionPrint.js';
 import { examEditorPage } from './features/examEditor.js';
+import { boardListPage, boardEditorPage } from './features/board.js';
 import { examAlertsPage } from './features/examAlerts.js';
 
 // Thêm trang mới: viết file trong features/ rồi khai báo ở đây. `nav` = hiện trên sidebar.
@@ -29,6 +30,8 @@ export const routes = [
   { path: 'lessons/:id/preview/:sectionId', title: 'Xem thử', page: lessonPreviewPage },
   { path: 'progress', title: 'Tiến độ học', page: progressPage },
   { path: 'materials', title: 'Kho học liệu', page: materialsPage, nav: '🗂️' },
+  { path: 'board', title: 'Bảng viết', page: boardListPage, nav: '🖍️' },
+  { path: 'board/:id', title: 'Bảng viết', page: boardEditorPage },
   { path: 'attendance', title: 'Điểm danh', page: attendancePage, nav: '✅' },
   { path: 'tuition', title: 'Học phí', page: tuitionPage, nav: '💰', adminOnly: true },
   { path: 'tuition/print', title: 'In phiếu học phí', page: tuitionPrintPage, adminOnly: true },

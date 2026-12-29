@@ -1,0 +1,32 @@
+# Truy vết yêu cầu (SRS-QTDTW-001) – trạng thái sau Phase 1 (v6.2)
+
+Trạng thái: NOT STARTED · IN PROGRESS · IMPLEMENTED · TESTING · VERIFIED · BLOCKED. "VERIFIED" chỉ khi có kết quả kiểm thử (xem TEST_REPORT.md).
+
+| Mã | Nội dung | Trạng thái | Ghi chú |
+|---|---|---|---|
+| WB-001 | Canvas, tọa độ logic | VERIFIED | e2e: vẽ ở zoom 125% lưu đúng tọa độ logic |
+| WB-002 | Bút | VERIFIED | 20 nét liên tiếp, không tạo nét ngoài canvas. Có độ dày theo lực nhấn với bút cảm ứng (chưa thử thiết bị thật) |
+| WB-003 | Màu, độ dày | VERIFIED | 8 màu + chọn màu tùy ý, 4 độ dày |
+| WB-004 | Tẩy | VERIFIED | Cắt nét theo vùng tẩy; ảnh/chữ xóa cả khối; Undo khôi phục đúng |
+| WB-005 | Chọn, di chuyển | VERIFIED | Chọn 1/nhiều (Shift, kéo vùng), di chuyển, xóa, copy/cắt/dán. **Chưa có** đổi kích thước/xoay |
+| WB-006 | Pan | VERIFIED | Công cụ Hand, chuột phải kéo, 2 ngón |
+| WB-007 | Zoom, về 100% | VERIFIED | Lăn chuột quanh con trỏ, nút +/−/100% |
+| WB-008 | Undo/Redo | VERIFIED | Gồm cả thao tác trang; tối đa 200 bước |
+| WB-009 | Dán clipboard | VERIFIED* | Ảnh, văn bản, dữ liệu lạ → báo lỗi. *Thử bằng sự kiện paste giả lập, chưa thử clipboard hệ điều hành thật |
+| WB-010 | Laser | VERIFIED | Lớp phủ riêng, không đổi dữ liệu |
+| PG-001..005 | Trang, chọn trang, xóa (có xác nhận, không xóa trang cuối), mẫu giấy (5 loại), khung tiêu đề | VERIFIED | Thêm: nhân đôi, đổi thứ tự (kéo-thả và nút ▲▼) |
+| PR-001 | Bài mới (hỏi lưu khi có thay đổi) | TESTING | Hộp thoại lưu/bỏ/hủy đã kiểm với "Thoát"; "Bài mới" dùng chung hàm nhưng chưa có test riêng |
+| PR-002 | Đặt tên | VERIFIED | Tên rỗng bị chặn; ký tự cấm bị loại |
+| PR-003 | Môn / thư mục | IMPLEMENTED | Có 4 môn, thư mục là tên tự do. Chưa chặn trùng tên, chưa có cây thư mục lồng nhau |
+| PR-004/005 | Lưu, mở | VERIFIED | Lưu lên Supabase (hoặc Local Storage ở demo), reload không mất |
+| PR-006/007 | Xuất PDF / PNG | VERIFIED | PDF đúng số trang và thứ tự (poppler đọc được) |
+| PR-008 | Xuất/nhập project | VERIFIED | `.qtboard.json` (định dạng riêng, có `schemaVersion`) |
+| SY-001 | Toàn màn hình | IMPLEMENTED | Chưa kiểm thử tự động |
+| SY-003 | Thông báo lỗi/trạng thái | VERIFIED | Thanh trạng thái Đã lưu / Chưa lưu + toast |
+| SY-002 | Cài đặt ứng dụng | NOT STARTED | |
+| NFR-002 | Không mất dữ liệu | VERIFIED | Lưu→reload; bản nháp khôi phục |
+| NFR-005 | An toàn dữ liệu nhập | VERIFIED (phần đã làm) | `migrate()` lọc dữ liệu; chưa có parser biểu thức (Phase 2) |
+| NFR-010 | Phiên bản định dạng | VERIFIED | Unit test migrate |
+| NFR-001 | Độ trễ <100 ms với 1000 nét | NOT STARTED | Chưa đo |
+| NFR-003/004/007/008/009 | Tương thích, dễ dùng, mở rộng, truy cập bàn phím, phục hồi lỗi | TESTING | Có phím tắt, tooltip, aria-label; chưa kiểm toàn diện |
+| GM, MT, CL, DC, TL, SY-002 | Hình học, toán, máy tính, tài liệu, tiện ích | NOT STARTED | Các Phase 2–3 |

@@ -1,0 +1,40 @@
+/* QT Digital Teaching Workspace – bảng viết. Màu thương hiệu QUANG TRUNG EDUCATION. */
+.board-root { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #f4f6fb; color: #172033; font-family: "Segoe UI", system-ui, sans-serif; }
+.board-top { background: #0c2252; color: #fff; padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
+.board-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.board-row .spacer { flex: 1; }
+.board-group { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-left: 1px solid rgba(255,255,255,.18); font-size: 13px; }
+.board-group select { background: #fff; color: #172033; border-radius: 6px; border: 0; padding: 3px 6px; }
+.board-btn { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 14px; cursor: pointer; min-width: 34px; list-style: none; }
+.board-btn:hover:not(:disabled) { background: rgba(255,255,255,.22); }
+.board-btn:disabled { opacity: .4; cursor: default; }
+.board-btn.on { background: #f5b81c; color: #0c2252; border-color: #f5b81c; }
+.board-btn:focus-visible, .swatch:focus-visible, .board-thumb:focus-visible { outline: 3px solid #f5b81c; outline-offset: 1px; }
+.board-btn.width i { display: block; width: 22px; background: currentColor; border-radius: 4px; }
+.swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); cursor: pointer; padding: 0; }
+.swatch.on { border-color: #f5b81c; box-shadow: 0 0 0 2px #f5b81c; }
+[data-custom-color] { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
+.board-name { background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 5px 10px; font: inherit; font-weight: 700; min-width: 220px; }
+.board-state { font-size: 13px; color: #f5b81c; }
+.board-hint { color: #b8c4e4 !important; font-size: 13px; }
+.board-menu { position: relative; }
+.board-menu summary::-webkit-details-marker { display: none; }
+.board-menu-list { position: absolute; top: 110%; left: 0; background: #fff; color: #172033; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.3); padding: 6px; min-width: 250px; z-index: 5; display: flex; flex-direction: column; }
+.board-menu-list button { text-align: left; background: none; border: 0; padding: 8px 12px; border-radius: 6px; font: inherit; cursor: pointer; color: inherit; }
+.board-menu-list button:hover { background: #e8eefd; }
+.board-menu-list hr { border: 0; border-top: 1px solid #e3e8f2; margin: 4px 0; }
+.board-body { flex: 1; display: flex; min-height: 0; }
+.board-pages { width: 176px; flex: none; background: #fff; border-right: 1px solid #e3e8f2; display: flex; flex-direction: column; }
+.board-page-tools { display: flex; gap: 4px; padding: 6px; flex-wrap: wrap; background: #0c2252; }
+.board-page-tools .board-btn { padding: 3px 7px; }
+.board-thumbs { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.board-thumb { position: relative; border: 2px solid #dfe5f4; border-radius: 6px; cursor: pointer; overflow: hidden; background: #fff; line-height: 0; }
+.board-thumb canvas { width: 100%; height: auto; }
+.board-thumb.active { border-color: #1d4ed8; box-shadow: 0 0 0 2px #b9c9f3; }
+.board-thumb span { position: absolute; left: 4px; bottom: 4px; background: #0c2252; color: #fff; font-size: 11px; line-height: 1.4; padding: 0 6px; border-radius: 99px; }
+.board-stage { flex: 1; position: relative; overflow: hidden; background: #dfe5f4; }
+.board-canvas, .board-laser { position: absolute; inset: 0; }
+.board-laser { pointer-events: none; }
+.board-canvas[data-tool="pen"] { cursor: crosshair; } .board-canvas[data-tool="hand"] { cursor: grab; } .board-canvas[data-tool="eraser"] { cursor: none; } .board-canvas[data-tool="laser"] { cursor: none; }
+body.board-open { overflow: hidden; }
+@media (max-width: 800px) { .board-pages { width: 110px; } .board-name { min-width: 120px; } }

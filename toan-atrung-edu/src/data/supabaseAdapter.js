@@ -3,15 +3,15 @@ import { COLLECTIONS, SCHEMA_VERSION, validateDb } from './storageAdapter.js';
 
 const PAGE = 1000;
 // Thứ tự khôi phục: bảng cha trước bảng con.
-const IMPORT_ORDER = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress', 'attendance', 'class_fees', 'payments'];
+const IMPORT_ORDER = ['classes', 'students', 'lessons', 'materials', 'assignments', 'submissions', 'exams', 'examResults', 'notifications', 'lessonProgress', 'attendance', 'class_fees', 'payments', 'boards'];
 const byId = (id) => 'id=eq.' + encodeURIComponent(id);
 const returning = { Prefer: 'return=representation' };
 
 export function createSupabaseAdapter(client) {
-  const list = async (name) => {
+  const list = async (name, columns = '*') => {
     const rows = [];
     for (let offset = 0; ; offset += PAGE) {
-      const part = await client.rest(`${name}?select=*&order=created_at.asc,id.asc&limit=${PAGE}&offset=${offset}`);
+      const part = await client.rest(`${name}?select=${columns}&order=created_at.asc,id.asc&limit=${PAGE}&offset=${offset}`);
       rows.push(...part);
       if (part.length < PAGE) return rows;
     }

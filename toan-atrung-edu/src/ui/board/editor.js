@@ -1,0 +1,285 @@
+// Lõi bảng viết: canvas, công cụ, pan/zoom, chọn, tẩy, Undo/Redo, trang. Không biết gì về thanh công cụ (DOM) hay nơi lưu.
+import * as M from '../../domain/board/model.js';
+import { eraseAt, hitTest, itemsInRect, unionBounds, itemBounds } from '../../domain/board/geometry.js';
+import { History } from '../../domain/board/history.js';
+import { drawPage, renderPageToCanvas } from '../../domain/board/render.js';
+import { buildPdf } from '../../domain/board/pdf.js';
+
+const MIN_SCALE = 0.2, MAX_SCALE = 5;
+const toBlob = (canvas, type, q) => new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('Không tạo được ảnh.'))), type, q));
+
+export class BoardEditor {
+  constructor({ stage, project, onChange, onNotice }) {
+    this.stage = stage; this.onChange = onChange ?? (() => {}); this.notice = onNotice ?? (() => {});
+    this.meta = { name: project.name, subject: project.subject, folder: project.folder };
+    this.pages = project.pages;
+    this.history = new History(this.pages);
+    this.pageId = this.pages[0].id;
+    this.tool = 'pen'; this.color = '#111111'; this.width = 4; this.eraserSize = 24;
+    this.views = new Map(); // mỗi trang nhớ góc nhìn riêng (không lưu vào bài giảng)
+    this.selection = new Set(); this.clipboard = [];
+    this.live = null; this.gesture = null; this.hover = null; this.laserTrail = [];
+    this.revision = 0; this.savedRevision = 0; this.pointers = new Map(); this.raf = 0;
+
+    this.canvas = document.createElement('canvas'); this.canvas.className = 'board-canvas';
+    this.laserCanvas = document.createElement('canvas'); this.laserCanvas.className = 'board-laser';
+    stage.append(this.canvas, this.laserCanvas);
+    this.ctx = this.canvas.getContext('2d');
+    this.lctx = this.laserCanvas.getContext('2d');
+    this.canvas.style.touchAction = 'none';
+    this.onPointerDown = (e) => this.pointerDown(e); this.onPointerMove = (e) => this.pointerMove(e);
+    this.onPointerUp = (e) => this.pointerUp(e); this.onWheel = (e) => this.wheel(e);
+    this.canvas.addEventListener('pointerdown', this.onPointerDown);
+    this.canvas.addEventListener('pointermove', this.onPointerMove);
+    this.canvas.addEventListener('pointerup', this.onPointerUp);
+    this.canvas.addEventListener('pointercancel', this.onPointerUp);
+    this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.invalidate(); });
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(stage);
+    this.resize(true);
+  }
+
+  // ---- trạng thái ----
+  get page() { return this.pages.find((p) => p.id === this.pageId); }
+  get pageIndex() { return this.pages.findIndex((p) => p.id === this.pageId); }
+  get dirty() { return this.revision !== this.savedRevision; }
+  get view() {
+    let v = this.views.get(this.pageId);
+    if (!v) { v = { x: 20, y: 20, s: Math.min(1, Math.max(0.3, (this.cssW - 40) / M.PAGE_W)) }; this.views.set(this.pageId, v); }
+    return v;
+  }
+  snapshot() { return { ...this.meta, schemaVersion: M.BOARD_SCHEMA, pages: this.pages }; }
+  markSaved() { this.savedRevision = this.revision; this.onChange(); }
+  setMeta(patch) { this.meta = { ...this.meta, ...patch }; this.touch(); }
+
+  touch() { this.revision++; this.onChange(); this.invalidate(); }
+  /** Ghi một thay đổi vào lịch sử (Undo/Redo). */
+  commit(pages) { if (pages === this.pages) return; this.pages = pages; this.history.push(pages); this.touch(); }
+  /** Cập nhật tạm trong lúc kéo/vẽ; chỉ vào lịch sử khi kết thúc thao tác. */
+  preview(pages) { this.pages = pages; this.invalidate(); }
+  endGesture(before) { if (this.pages !== before) { this.history.push(this.pages); this.touch(); } else this.invalidate(); }
+
+  undo() { if (!this.history.canUndo) return; this.pages = this.history.undo(); this.afterHistory(); }
+  redo() { if (!this.history.canRedo) return; this.pages = this.history.redo(); this.afterHistory(); }
+  afterHistory() {
+    if (!this.pages.some((p) => p.id === this.pageId)) this.pageId = this.pages[Math.min(this.pageIndex < 0 ? 0 : this.pageIndex, this.pages.length - 1)]?.id ?? this.pages[0].id;
+    this.selection.clear(); this.touch();
+  }
+
+  // ---- công cụ ----
+  setTool(tool) { this.tool = tool; if (tool !== 'select') this.selection.clear(); this.canvas.dataset.tool = tool; this.laserTrail = []; this.invalidate(); this.onChange(); }
+  setColor(c) { this.color = c; this.onChange(); }
+  setWidth(w) { this.width = w; this.onChange(); }
+
+  // ---- trang ----
+  selectPage(id) { if (this.pages.some((p) => p.id === id)) { this.pageId = id; this.selection.clear(); this.onChange(); this.invalidate(); } }
+  gotoPage(delta) { const i = Math.max(0, Math.min(this.pages.length - 1, this.pageIndex + delta)); this.selectPage(this.pages[i].id); }
+  addPage() { const r = M.addPage(this.pages, this.page.paper, this.page.titleVisible); this.commit(r.pages); this.selectPage(r.page.id); }
+  duplicatePage(id = this.pageId) { const r = M.duplicatePage(this.pages, id); this.commit(r.pages); this.selectPage(r.page.id); }
+  deletePage(id = this.pageId) {
+    const idx = this.pages.findIndex((p) => p.id === id);
+    const next = M.deletePage(this.pages, id);
+    if (id === this.pageId) { this.pageId = next[Math.min(idx, next.length - 1)].id; this.selection.clear(); }
+    this.commit(next);
+  }
+  movePage(id, toIndex) { this.commit(M.reorderPage(this.pages, id, toIndex)); }
+  setPaper(paper) {
+    this.commit(M.setPaper(this.pages, this.pageId, paper));
+    if (paper === 'blackboard' && this.color === '#111111') this.setColor('#ffffff');
+    if (paper !== 'blackboard' && this.color === '#ffffff') this.setColor('#111111');
+  }
+  setTitleVisible(on) { this.commit(M.setTitleVisible(this.pages, this.pageId, on)); }
+
+  // ---- góc nhìn ----
+  toLogical(sx, sy) { const v = this.view; return [(sx - v.x) / v.s, (sy - v.y) / v.s]; }
+  zoomAt(sx, sy, factor) {
+    const v = this.view; const s = Math.max(MIN_SCALE, Math.min(MAX_SCALE, v.s * factor));
+    const [lx, ly] = this.toLogical(sx, sy);
+    v.s = s; v.x = sx - lx * s; v.y = sy - ly * s; this.onChange(); this.invalidate();
+  }
+  zoomBy(factor) { this.zoomAt(this.cssW / 2, this.cssH / 2, factor); }
+  resetView() { Object.assign(this.view, { x: 20, y: 20, s: 1 }); this.onChange(); this.invalidate(); }
+  get zoomPercent() { return Math.round(this.view.s * 100); }
+
+  // ---- thao tác trên đối tượng ----
+  addItems(items) { this.commit(M.addItems(this.pages, this.pageId, items)); }
+  deleteSelection() { if (!this.selection.size) return; this.commit(M.removeItems(this.pages, this.pageId, this.selection)); this.selection.clear(); }
+  copySelection() { this.clipboard = this.page.items.filter((i) => this.selection.has(i.id)); return this.clipboard.length; }
+  cutSelection() { if (this.copySelection()) this.deleteSelection(); }
+  pasteInternal() {
+    if (!this.clipboard.length) return false;
+    const copies = this.clipboard.map((it) => ({ ...M.translateItem(it, 30, 30), id: M.uid() }));
+    this.addItems(copies); this.selection = new Set(copies.map((c) => c.id)); this.clipboard = copies; this.setTool('select'); this.selection = new Set(copies.map((c) => c.id)); return true;
+  }
+  centerOfView() { return this.toLogical(this.cssW / 2, this.cssH / 2); }
+  insertImage(src, w, h) {
+    const [cx, cy] = this.centerOfView(); const k = Math.min(1, 900 / w, 700 / h);
+    const item = { id: M.uid(), type: 'image', x: cx - (w * k) / 2, y: cy - (h * k) / 2, w: w * k, h: h * k, src };
+    this.addItems([item]); this.setTool('select'); this.selection = new Set([item.id]); this.invalidate();
+  }
+  insertText(text) {
+    const size = 30; const [cx, cy] = this.centerOfView(); const box = M.textBox(text, size);
+    const item = { id: M.uid(), type: 'text', x: cx - box.w / 2, y: cy - box.h / 2, w: box.w, h: box.h, text, size, color: this.color };
+    this.addItems([item]); this.setTool('select'); this.selection = new Set([item.id]); this.invalidate();
+  }
+
+  // ---- con trỏ ----
+  local(e) { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+  pointerDown(e) {
+    this.canvas.setPointerCapture?.(e.pointerId);
+    const [sx, sy] = this.local(e);
+    this.pointers.set(e.pointerId, { sx, sy });
+    if (this.pointers.size === 2) { this.cancelGesture(); this.pinch = this.pinchState(); return; }
+    if (this.pointers.size > 2 || (e.pointerType === 'mouse' && e.button === 1)) return;
+    const [x, y] = this.toLogical(sx, sy);
+    const before = this.pages;
+    if (this.tool === 'hand' || (e.pointerType === 'mouse' && e.button === 2)) { this.gesture = { kind: 'pan', sx, sy, vx: this.view.x, vy: this.view.y, before }; return; }
+    if (this.tool === 'pen') {
+      this.live = { id: M.uid(), type: 'stroke', points: [[x, y, e.pressure || 0.5]], color: this.color, width: this.width, pressure: e.pointerType === 'pen' };
+      this.gesture = { kind: 'pen', before }; this.invalidate(); return;
+    }
+    if (this.tool === 'eraser') { this.gesture = { kind: 'erase', before }; this.eraseTo(x, y); return; }
+    if (this.tool === 'laser') { this.laserTrail.push({ x: sx, y: sy, t: performance.now() }); this.gesture = { kind: 'laser' }; this.tickLaser(); return; }
+    if (this.tool === 'select') {
+      const hit = hitTest(this.page.items, x, y, 6 / this.view.s);
+      if (hit) {
+        if (e.shiftKey) { this.selection.has(hit.id) ? this.selection.delete(hit.id) : this.selection.add(hit.id); }
+        else if (!this.selection.has(hit.id)) this.selection = new Set([hit.id]);
+        this.gesture = { kind: 'move', x, y, before, moved: false };
+      } else {
+        if (!e.shiftKey) this.selection.clear();
+        this.gesture = { kind: 'marquee', x, y, x2: x, y2: y, before, base: new Set(this.selection) };
+      }
+      this.onChange(); this.invalidate();
+    }
+  }
+  pointerMove(e) {
+    const [sx, sy] = this.local(e);
+    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { sx, sy });
+    if (this.pinch && this.pointers.size >= 2) { this.pinchMove(); return; }
+    const g = this.gesture;
+    if (this.tool === 'eraser') { this.hover = [sx, sy]; if (!g) this.invalidate(); }
+    if (!g) return;
+    const [x, y] = this.toLogical(sx, sy);
+    if (g.kind === 'pan') { this.view.x = g.vx + (sx - g.sx); this.view.y = g.vy + (sy - g.sy); this.invalidate(); return; }
+    if (g.kind === 'pen') {
+      const events = e.getCoalescedEvents?.() ?? [e];
+      for (const ev of events.length ? events : [e]) {
+        const [ex, ey] = this.toLogical(...this.local(ev));
+        const last = this.live.points[this.live.points.length - 1];
+        if (Math.hypot(ex - last[0], ey - last[1]) * this.view.s >= 1.2) this.live.points.push([ex, ey, ev.pressure || 0.5]);
+      }
+      this.invalidate(); return;
+    }
+    if (g.kind === 'erase') { this.eraseTo(x, y); return; }
+    if (g.kind === 'laser') { this.laserTrail.push({ x: sx, y: sy, t: performance.now() }); return; }
+    if (g.kind === 'move') {
+      const dx = x - g.x, dy = y - g.y;
+      if (!g.moved && Math.hypot(dx, dy) * this.view.s < 3) return;
+      g.moved = true;
+      this.preview(M.moveItems(g.before, this.pageId, this.selection, dx, dy)); return;
+    }
+    if (g.kind === 'marquee') {
+      g.x2 = x; g.y2 = y;
+      const r = { x: Math.min(g.x, x), y: Math.min(g.y, y), w: Math.abs(x - g.x), h: Math.abs(y - g.y) };
+      this.selection = new Set([...g.base, ...itemsInRect(this.page.items, r).map((i) => i.id)]);
+      this.invalidate();
+    }
+  }
+  pointerUp(e) {
+    this.pointers.delete(e.pointerId);
+    if (this.pinch) { if (this.pointers.size < 2) this.pinch = null; return; }
+    const g = this.gesture; if (!g) return;
+    this.gesture = null;
+    if (g.kind === 'pen' && this.live) {
+      const stroke = this.live; this.live = null;
+      stroke.points = stroke.points.map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100]);
+      this.commit(M.addItems(this.pages, this.pageId, [stroke]));
+    } else if (g.kind === 'erase' || g.kind === 'move') this.endGesture(g.before);
+    else if (g.kind === 'marquee') this.invalidate();
+    this.onChange();
+  }
+  cancelGesture() { if (this.gesture?.before) this.pages = this.gesture.before; this.gesture = null; this.live = null; this.invalidate(); }
+  eraseTo(x, y) {
+    const r = this.eraserSize / 2 / this.view.s;
+    const items = eraseAt(this.page.items, x, y, r);
+    if (items) this.preview(M.replaceItems(this.pages, this.pageId, items));
+    this.invalidate();
+  }
+  pinchState() { const [a, b] = [...this.pointers.values()]; return { d: Math.hypot(a.sx - b.sx, a.sy - b.sy), cx: (a.sx + b.sx) / 2, cy: (a.sy + b.sy) / 2 }; }
+  pinchMove() {
+    const n = this.pinchState(); const p = this.pinch;
+    if (p.d > 0) this.zoomAt(n.cx, n.cy, n.d / p.d);
+    this.view.x += n.cx - p.cx; this.view.y += n.cy - p.cy;
+    this.pinch = n; this.invalidate();
+  }
+  wheel(e) {
+    e.preventDefault();
+    const [sx, sy] = this.local(e);
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= 1) this.zoomAt(sx, sy, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  }
+
+  // ---- vẽ ----
+  resize(first) {
+    const r = this.stage.getBoundingClientRect();
+    this.cssW = Math.max(1, Math.round(r.width)); this.cssH = Math.max(1, Math.round(r.height));
+    this.dpr = window.devicePixelRatio || 1;
+    for (const c of [this.canvas, this.laserCanvas]) { c.width = Math.round(this.cssW * this.dpr); c.height = Math.round(this.cssH * this.dpr); c.style.width = this.cssW + 'px'; c.style.height = this.cssH + 'px'; }
+    if (first) this.views.clear();
+    this.invalidate();
+  }
+  invalidate() { if (!this.raf) this.raf = requestAnimationFrame(() => { this.raf = 0; this.draw(); }); }
+  draw() {
+    const { ctx, dpr } = this; const v = this.view; const page = this.page;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y);
+    const vis = { x: -v.x / v.s, y: -v.y / v.s, w: this.cssW / v.s, h: this.cssH / v.s };
+    drawPage(ctx, page, vis, () => this.invalidate(), this.live ? [this.live] : []);
+    // viền khung trang (chỉ hướng dẫn, không xuất ra)
+    ctx.strokeStyle = 'rgba(29,78,216,.35)'; ctx.setLineDash([10 / v.s, 8 / v.s]); ctx.lineWidth = 1.5 / v.s;
+    ctx.strokeRect(0, 0, M.PAGE_W, M.PAGE_H); ctx.setLineDash([]);
+    // vùng chọn
+    ctx.lineWidth = 1.5 / v.s; ctx.strokeStyle = '#1d4ed8'; ctx.fillStyle = 'rgba(29,78,216,.08)';
+    for (const it of page.items) if (this.selection.has(it.id)) { const b = itemBounds(it); const pad = 4 / v.s; ctx.setLineDash([6 / v.s, 4 / v.s]); ctx.strokeRect(b.x - pad, b.y - pad, b.w + 2 * pad, b.h + 2 * pad); ctx.setLineDash([]); }
+    const g = this.gesture;
+    if (g?.kind === 'marquee') { const x = Math.min(g.x, g.x2), y = Math.min(g.y, g.y2), w = Math.abs(g.x2 - g.x), h = Math.abs(g.y2 - g.y); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.tool === 'eraser' && this.hover) { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(this.hover[0], this.hover[1], this.eraserSize / 2, 0, Math.PI * 2); ctx.stroke(); }
+    this.onDraw?.();
+  }
+  /** Laser: chấm sáng mờ dần, chỉ trên lớp phủ, KHÔNG vào dữ liệu bài giảng (WB-010). */
+  tickLaser() {
+    const { lctx, dpr } = this;
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, this.cssW, this.cssH);
+    const now = performance.now();
+    this.laserTrail = this.laserTrail.filter((p) => now - p.t < 700);
+    this.laserTrail.forEach((p, i) => { const a = 1 - (now - p.t) / 700; lctx.fillStyle = `rgba(255,40,40,${a * 0.6})`; lctx.beginPath(); lctx.arc(p.x, p.y, 5 + (i === this.laserTrail.length - 1 ? 3 : 0), 0, Math.PI * 2); lctx.fill(); });
+    if (this.laserTrail.length || this.gesture?.kind === 'laser') this.laserRaf = requestAnimationFrame(() => this.tickLaser());
+  }
+
+  // ---- xuất ----
+  async pagePng(page = this.page, scale = 1) {
+    const canvas = await renderPageToCanvas(page, unionBounds(page.items), scale);
+    return toBlob(canvas, 'image/png');
+  }
+  async toPdf(onProgress) {
+    const out = [];
+    for (let i = 0; i < this.pages.length; i++) {
+      onProgress?.(i + 1, this.pages.length);
+      const c = await renderPageToCanvas(this.pages[i], unionBounds(this.pages[i].items), 1);
+      out.push({ jpeg: new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.9)).arrayBuffer()), width: c.width, height: c.height });
+    }
+    return new Blob([buildPdf(out)], { type: 'application/pdf' });
+  }
+  thumbnail(page, w = 150, onLoad) {
+    const c = document.createElement('canvas'); const k = w / M.PAGE_W; c.width = w; c.height = Math.round(M.PAGE_H * k);
+    const ctx = c.getContext('2d'); ctx.scale(k, k);
+    drawPage(ctx, page, { x: 0, y: 0, w: M.PAGE_W, h: M.PAGE_H }, onLoad);
+    return c;
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf); cancelAnimationFrame(this.laserRaf); this.ro.disconnect();
+    this.canvas.remove(); this.laserCanvas.remove();
+  }
+}

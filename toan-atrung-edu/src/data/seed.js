@@ -80,5 +80,6 @@ export function seed() {
     attendance: [],
     class_fees: [{ id: 'c9', fee: 150000 }, { id: 'c10', fee: 150000 }, { id: 'c12', fee: 200000 }],
     payments: [],
+    boards: [],
   };
 }
