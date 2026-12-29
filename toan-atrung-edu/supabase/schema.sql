@@ -255,11 +255,22 @@ language sql stable security definer set search_path = '' as $$
   select public.is_admin() or exists (select 1 from public.exams e where e.id = p_id and public.my_class(e."classId"))
 $$;
 
+-- v6.2: Bảng viết (QT Digital Teaching Workspace). Mỗi giáo viên một thư viện riêng; quản trị thấy tất cả.
+create table if not exists public.boards (
+  id text primary key default gen_random_uuid()::text,
+  name text not null check (length(btrim(name)) > 0), subject text not null default 'math', folder text not null default '',
+  "pageCount" int not null default 1, "schemaVersion" int not null default 1,
+  data jsonb not null default '{}'::jsonb check (pg_column_size(data) < 12582912),
+  "updatedAt" text not null default '', "ownerId" uuid default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create index if not exists boards_owner on public.boards ("ownerId");
+
 -- Học sinh KHÔNG được đọc/ghi thẳng bảng nào; mọi thứ đi qua các hàm bên dưới.
 do $$
 declare t text; p record;
 begin
-  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress','lessonSubmissions','attendance','class_fees','payments'] loop
+  foreach t in array array['teachers','class_teachers','classes','students','student_secrets','student_links','lessons','materials','assignments','submissions','exams','examResults','notifications','lessonProgress','lessonSubmissions','attendance','class_fees','payments','boards'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     for p in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
@@ -293,6 +304,11 @@ create policy mine on public."examResults" for all to authenticated
 create policy mine on public."lessonProgress" for all to authenticated using (public.my_student("studentId")) with check (public.my_student("studentId"));
 -- Bài nộp về nhà: giáo viên thấy học sinh thuộc lớp mình. Học sinh nộp qua submit_lesson_homework.
 create policy mine on public."lessonSubmissions" for all to authenticated using (public.my_student("studentId")) with check (public.my_student("studentId"));
+
+-- Bảng viết: riêng tư theo người tạo; quản trị toàn quyền.
+create policy mine on public.boards for all to authenticated
+  using (public.is_admin() or (public.is_teacher() and "ownerId" = auth.uid()))
+  with check (public.is_admin() or (public.is_teacher() and "ownerId" = auth.uid()));
 
 -- Thông báo chung: mọi giáo viên đọc, chỉ quản trị đăng / sửa.
 create policy read on public.notifications for select to authenticated using (public.is_teacher() and ("classId" = '' or public.my_class("classId")));
