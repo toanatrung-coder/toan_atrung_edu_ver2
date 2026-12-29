@@ -1,6 +1,7 @@
 // Lõi bảng viết: canvas, công cụ, pan/zoom, chọn, tẩy, Undo/Redo, trang. Không biết gì về thanh công cụ (DOM) hay nơi lưu.
 import * as M from '../../domain/board/model.js';
 import { eraseAt, hitTest, itemsInRect, unionBounds, itemBounds } from '../../domain/board/geometry.js';
+import { widthFactor, finishInk } from '../../domain/board/ink.js';
 import { History } from '../../domain/board/history.js';
 import { drawPage, renderPageToCanvas } from '../../domain/board/render.js';
 import { buildPdf } from '../../domain/board/pdf.js';
@@ -135,7 +136,8 @@ export class BoardEditor {
     const before = this.pages;
     if (this.tool === 'hand' || (e.pointerType === 'mouse' && e.button === 2)) { this.gesture = { kind: 'pan', sx, sy, vx: this.view.x, vy: this.view.y, before }; return; }
     if (this.tool === 'pen') {
-      this.live = { id: M.uid(), type: 'stroke', points: [[x, y, e.pressure || 0.5]], color: this.color, width: this.width, pressure: e.pointerType === 'pen' };
+      this.live = { id: M.uid(), type: 'stroke', v: 2, points: [[x, y, e.pointerType === 'pen' && e.pressure ? widthFactor({ speed: 0, pressure: e.pressure, isPen: true }) : 1]], color: this.color, width: this.width };
+      this.lastT = e.timeStamp; this.lastF = this.live.points[0][2];
       this.gesture = { kind: 'pen', before }; this.invalidate(); return;
     }
     if (this.tool === 'eraser') { this.gesture = { kind: 'erase', before }; this.eraseTo(x, y); return; }
@@ -167,7 +169,11 @@ export class BoardEditor {
       for (const ev of events.length ? events : [e]) {
         const [ex, ey] = this.toLogical(...this.local(ev));
         const last = this.live.points[this.live.points.length - 1];
-        if (Math.hypot(ex - last[0], ey - last[1]) * this.view.s >= 1.2) this.live.points.push([ex, ey, ev.pressure || 0.5]);
+        const dist = Math.hypot(ex - last[0], ey - last[1]);
+        if (dist * this.view.s < 1.2) continue;
+        const speed = dist / Math.max(1, ev.timeStamp - this.lastT); // đơn vị logic / ms
+        this.lastF = widthFactor({ speed, pressure: ev.pressure, isPen: ev.pointerType === 'pen', prev: this.lastF }); this.lastT = ev.timeStamp;
+        this.live.points.push([ex, ey, this.lastF]);
       }
       this.invalidate(); return;
     }
@@ -193,7 +199,7 @@ export class BoardEditor {
     this.gesture = null;
     if (g.kind === 'pen' && this.live) {
       const stroke = this.live; this.live = null;
-      stroke.points = stroke.points.map((p) => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, Math.round(p[2] * 100) / 100]);
+      stroke.points = finishInk(stroke.points);
       this.commit(M.addItems(this.pages, this.pageId, [stroke]));
     } else if (g.kind === 'erase' || g.kind === 'move') this.endGesture(g.before);
     else if (g.kind === 'marquee') this.invalidate();

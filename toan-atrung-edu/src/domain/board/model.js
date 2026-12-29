@@ -37,7 +37,7 @@ function cleanItem(it) {
   if (!it || typeof it !== 'object' || !ITEM_TYPES.has(it.type) || typeof it.id !== 'string') return null;
   if (it.type === 'stroke') {
     if (!Array.isArray(it.points) || !it.points.length || it.points.some((p) => !Array.isArray(p) || !finite(p[0]) || !finite(p[1]))) return null;
-    return { id: it.id, type: 'stroke', points: it.points, color: String(it.color ?? '#111111'), width: finite(it.width) ? it.width : 3, pressure: !!it.pressure };
+    return { id: it.id, type: 'stroke', ...(it.v === 2 ? { v: 2 } : {}), points: it.points, color: String(it.color ?? '#111111'), width: finite(it.width) ? it.width : 3, pressure: !!it.pressure };
   }
   if (![it.x, it.y, it.w, it.h].every(finite)) return null;
   if (it.type === 'image') return typeof it.src === 'string' && it.src.startsWith('data:image/') ? { id: it.id, type: 'image', x: it.x, y: it.y, w: it.w, h: it.h, src: it.src } : null;

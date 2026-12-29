@@ -12,8 +12,8 @@ export function itemBounds(it) {
   if (it.type === 'stroke') {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const p of it.points) { x1 = Math.min(x1, p[0]); y1 = Math.min(y1, p[1]); x2 = Math.max(x2, p[0]); y2 = Math.max(y2, p[1]); }
-    const r = it.width / 2;
-    return { x: x1 - r, y: y1 - r, w: x2 - x1 + it.width, h: y2 - y1 + it.width };
+    const r = (it.v === 2 ? it.width * 1.3 : it.width) / 2;
+    return { x: x1 - r, y: y1 - r, w: x2 - x1 + 2 * r, h: y2 - y1 + 2 * r };
   }
   return { x: it.x, y: it.y, w: it.w, h: it.h };
 }

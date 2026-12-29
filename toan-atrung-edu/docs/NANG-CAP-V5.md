@@ -138,3 +138,7 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Xuất PNG (trang hiện tại), PDF (tất cả trang), project `.qtboard.json`.
 - Phím tắt: P bút, E tẩy, V chọn, H kéo, L laser, Ctrl+Z/Y, Ctrl+S, Ctrl+C/X/V, Delete, PageUp/PageDown, 0 = về 100%.
 - Tài liệu: `docs/teaching-workspace/` (khảo sát, truy vết yêu cầu, báo cáo kiểm thử). **Chưa làm** (các Phase sau): hình học, đồ thị/bảng biến thiên, máy tính, nhập PDF/DOCX, rèm che, đồng hồ, web nhúng, ghi hình, đổi kích thước/xoay đối tượng.
+
+### v6.2b – Nét bút mềm + dòng kẻ cố định
+- Nét viết mới là "nét mực": độ dày thay đổi theo tốc độ (chậm dày, nhanh mảnh) hoặc lực nhấn với bút cảm ứng, làm mượt đường, thon đầu và cuối nét. Nét cũ (đã lưu trước đó) vẫn hiển thị như cũ.
+- Sửa lỗi dòng kẻ ngang bị trượt so với chữ khi kéo/zoom: mọi dòng kẻ nay nằm ở vị trí cố định theo trang. Không cần chạy lại schema.sql.
