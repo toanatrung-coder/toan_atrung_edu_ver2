@@ -9,8 +9,12 @@ export const PAY_INFO = {
   branch: 'PGD Ecopark',
   accountName: 'DAO QUANG TRUNG',
   accountNumber: '1866820860',
+  phone: '', // điền SĐT trung tâm nếu muốn in ở góc phải tiêu đề, ví dụ '0978 000 000'
   qr: 'assets/img/qr-hoc-phi.jpg',
 };
+
+/** Thứ trong tuần của ngày YYYY-MM-DD: "Thứ 4", "Chủ nhật". */
+export const weekdayLabel = (iso) => { const d = new Date(`${iso}T12:00:00`).getDay(); return d === 0 ? 'Chủ nhật' : `Thứ ${d + 1}`; };
 
 export const monthLabel = (month) => `Tháng ${Number(month.slice(5))}/${month.slice(0, 4)}`;
 
@@ -29,13 +33,14 @@ export function buildSheets({ students, attendance, fees, payments, classes, mon
   return computeMonth({ students: pool, attendance, fees, payments, month })
     .filter((r) => studentId || r.sessions || r.paid)
     .map((r) => {
-      const days = attendance
-        .filter((a) => a.studentId === r.student.id && a.date.slice(0, 7) === month && CHARGED.has(a.status))
+      const all = attendance
+        .filter((a) => a.studentId === r.student.id && a.date.slice(0, 7) === month)
         .sort((a, b) => a.date.localeCompare(b.date))
-        .map((a) => ({ date: a.date, late: a.status === 'late' }));
+        .map((a) => ({ date: a.date, late: a.status === 'late', charged: CHARGED.has(a.status), status: a.status }));
+      const days = all.filter((d) => d.charged);
       return {
         student: r.student, className: className.get(r.student.classId) ?? '', fee: feeOf.get(r.student.classId) ?? 0,
-        sessions: r.sessions, days, due: r.due, paid: r.paid, owed: r.owed, absent: r.absent, excused: r.excused, month,
+        sessions: r.sessions, days, all, due: r.due, paid: r.paid, owed: r.owed, absent: r.absent, excused: r.excused, month,
       };
     })
     .sort((a, b) => a.className.localeCompare(b.className, 'vi') || a.student.name.localeCompare(b.student.name, 'vi'));

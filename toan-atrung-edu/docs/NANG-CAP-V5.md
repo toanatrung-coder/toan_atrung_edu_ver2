@@ -122,3 +122,8 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Học sinh không có buổi nào và chưa đóng gì trong tháng sẽ không có phiếu. Học sinh đã đóng đủ: phiếu hiện lời cảm ơn thay vì QR.
 - **Nhận xét** lưu trong trình duyệt của admin (localStorage), không lưu lên Supabase; chỉ in nếu có nội dung.
 - Đổi tài khoản/QR: sửa `PAY_INFO` trong `src/domain/feeSheet.js` và thay ảnh `assets/img/qr-hoc-phi.jpg`. QR hiện là QR tĩnh (không kèm số tiền), người chuyển nhập số tiền theo phiếu.
+
+### v6.1c – Phiếu học phí bố cục mới
+- Bố cục theo mẫu: tiêu đề + số buổi tính phí, thanh thông tin (học sinh, học phí/buổi, số buổi, lớp), **Các buổi học** (thứ, ngày; buổi nghỉ hiện nét đứt "không tính"), **Chi tiết học phí** kèm khung QR, **Nhận xét học tập**, **Lộ trình sắp tới**, Lịch học (suy ra từ các thứ đã học), Học phí cơ bản.
+- Mỗi học sinh 1 phiếu/trang, khổ A4 (mặc định) hoặc A5 (thu nhỏ). Nhận xét và lộ trình lưu trên trình duyệt admin.
+- Muốn in SĐT ở góc phải: điền `phone` trong `PAY_INFO` (`src/domain/feeSheet.js`). Hệ thống chưa lưu giờ học nên chưa có cột giờ học / số giờ.
