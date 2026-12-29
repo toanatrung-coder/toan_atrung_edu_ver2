@@ -106,3 +106,34 @@ test('PR-006: PDF đúng số trang, đúng thứ tự, cấu trúc xref hợp l
   for (const m of text.matchAll(/(\d{10}) 00000 n /g)) assert.match(text.slice(Number(m[1])), /^\d+ 0 obj/);
   assert.throws(() => buildPdf([]), /Không có trang/);
 });
+
+import { drawPaper, RULE_STEP } from '../src/domain/board/render.js';
+import { widthFactor, finishInk } from '../src/domain/board/ink.js';
+
+test('Dòng kẻ cố định theo tọa độ logic: kéo/zoom không làm lệch chữ so với dòng', () => {
+  const linesFor = (r) => {
+    const ys = [];
+    const ctx = { fillRect() {}, beginPath() {}, stroke() {}, moveTo: (x, y) => { if (x === r.x) ys.push(y); }, lineTo() {}, set fillStyle(v) {}, set strokeStyle(v) {}, set lineWidth(v) {} };
+    drawPaper(ctx, { paper: 'ruled', titleVisible: false }, r);
+    return ys;
+  };
+  for (const r of [{ x: 0, y: 0, w: 800, h: 600 }, { x: -37, y: 123.4, w: 900, h: 700 }, { x: 5, y: -1001, w: 300, h: 300 }]) {
+    const ys = linesFor(r);
+    assert.ok(ys.length > 3);
+    assert.ok(ys.every((y) => y % RULE_STEP === 0), `lệch dòng ở vùng ${JSON.stringify(r)}`);
+  }
+});
+
+test('Nét mực: chậm dày, nhanh mảnh, bút có lực dùng lực; thon đầu cuối; giữ đầu/cuối', () => {
+  const slow = widthFactor({ speed: 0.05, pressure: 0.5, isPen: false });
+  const fast = widthFactor({ speed: 3, pressure: 0.5, isPen: false });
+  assert.ok(slow > fast && fast >= 0.4 && slow <= 1.6);
+  assert.ok(widthFactor({ speed: 0, pressure: 0.9, isPen: true }) > widthFactor({ speed: 0, pressure: 0.2, isPen: true }));
+  const pts = Array.from({ length: 20 }, (_, i) => [i * 10, (i % 2) * 6, 1]);
+  const out = finishInk(pts);
+  assert.equal(out.length, 20);
+  assert.deepEqual(out[0].slice(0, 2), [0, 0]); assert.deepEqual(out[19].slice(0, 2), [190, 6]);
+  assert.ok(out[0][2] < out[10][2] && out[19][2] < out[10][2]);
+  assert.ok(Math.abs(out[5][1] - 3) < 3.1 && out[5][1] !== 6 * (5 % 2)); // đã làm mượt
+  assert.equal(finishInk([[1, 1, 1]]).length, 1);
+});
