@@ -14,7 +14,11 @@ export const SUBJECTS = [
   { id: 'robot', name: 'QT Robot' }, { id: 'coding', name: 'QT Coding' },
 ];
 const PAPER_IDS = new Set(PAPERS.map((p) => p.id));
-const ITEM_TYPES = new Set(['stroke', 'image', 'text']);
+const ITEM_TYPES = new Set(['stroke', 'image', 'text', 'shape', 'graph', 'vartable']);
+const SHAPE_KINDS = new Set(['line', 'arrow', 'vector', 'rect', 'circle', 'triangle', 'rtriangle', 'axes', 'solid']);
+const SOLID_IDS = new Set(['cuboid', 'cube', 'prism3', 'pyramid3', 'pyramid4']);
+const str = (v, max) => String(v ?? '').slice(0, max);
+const color = (v, d) => (/^#[0-9a-fA-F]{3,8}$/.test(String(v)) ? String(v) : d);
 
 let counter = 0;
 export const uid = () => `${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -40,7 +44,22 @@ function cleanItem(it) {
     return { id: it.id, type: 'stroke', ...(it.v === 2 ? { v: 2 } : {}), points: it.points, color: String(it.color ?? '#111111'), width: finite(it.width) ? it.width : 3, pressure: !!it.pressure };
   }
   if (![it.x, it.y, it.w, it.h].every(finite)) return null;
+  if (it.type === 'shape') {
+    if (!SHAPE_KINDS.has(it.kind) || (it.kind === 'solid' && !SOLID_IDS.has(it.solid))) return null;
+    return { id: it.id, type: 'shape', kind: it.kind, ...(it.kind === 'solid' ? { solid: it.solid, hidden: it.hidden !== false, labels: it.labels !== false } : {}), x: it.x, y: it.y, w: it.w, h: it.h, color: color(it.color, '#111111'), width: finite(it.width) ? Math.max(0.5, Math.min(30, it.width)) : 4, flipX: !!it.flipX, flipY: !!it.flipY, label: str(it.label, 40) };
+  }
+  if (it.type === 'graph') {
+    const d = it.dom ?? {}; const f = (Array.isArray(it.funcs) ? it.funcs : []).slice(0, 6).filter((q) => q && typeof q.expr === 'string' && q.expr.length <= 200).map((q) => ({ expr: q.expr, color: color(q.color, '#1d4ed8') }));
+    if (!f.length || ![d.xmin, d.xmax, d.ymin, d.ymax].every(finite) || !(d.xmin < d.xmax) || !(d.ymin < d.ymax)) return null;
+    return { id: it.id, type: 'graph', x: it.x, y: it.y, w: it.w, h: it.h, funcs: f, dom: { xmin: d.xmin, xmax: d.xmax, ymin: d.ymin, ymax: d.ymax }, grid: it.grid !== false, nums: it.nums !== false, pts: !!it.pts };
+  }
+  if (it.type === 'vartable') {
+    const m = it.model; if (!m || !Array.isArray(m.cols) || m.cols.length < 2 || !Array.isArray(m.dirs) || m.dirs.length !== m.cols.length - 1) return null;
+    return { id: it.id, type: 'vartable', x: it.x, y: it.y, w: it.w, h: it.h, expr: str(it.expr, 200), a: it.a ?? null, b: it.b ?? null, color: color(it.color, '#1d4ed8'),
+      model: { cols: m.cols.map((c) => ({ x: str(c.x, 20), yl: str(c.yl, 20), yr: str(c.yr, 20), kind: str(c.kind, 10), note: str(c.note, 30) })), dirs: m.dirs.map((d) => (d === 'up' || d === 'down' ? d : 'flat')), signs: (m.signs ?? []).map((q) => str(q, 1)), derivative: str(m.derivative, 200), description: str(m.description, 600) } };
+  }
   if (it.type === 'image') return typeof it.src === 'string' && it.src.startsWith('data:image/') ? { id: it.id, type: 'image', x: it.x, y: it.y, w: it.w, h: it.h, src: it.src } : null;
+  if (it.type !== 'text') return null;
   return { id: it.id, type: 'text', x: it.x, y: it.y, w: it.w, h: it.h, text: String(it.text ?? ''), size: finite(it.size) ? it.size : 28, color: String(it.color ?? '#111111') };
 }
 

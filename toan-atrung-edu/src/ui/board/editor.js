@@ -1,6 +1,9 @@
 // Lõi bảng viết: canvas, công cụ, pan/zoom, chọn, tẩy, Undo/Redo, trang. Không biết gì về thanh công cụ (DOM) hay nơi lưu.
 import * as M from '../../domain/board/model.js';
 import { eraseAt, hitTest, itemsInRect, unionBounds, itemBounds, scaleItems } from '../../domain/board/geometry.js';
+import { newRuler, newProtractor, overlayHandles, hitHandle, drawOverlays } from './overlays.js';
+import { rulerEdgeNear, snapLineToEdge, compassCircle } from '../../domain/board/tools.js';
+import { solidDefaultBox } from '../../domain/board/shapes.js';
 import { widthFactor, finishInk } from '../../domain/board/ink.js';
 import { History } from '../../domain/board/history.js';
 import { drawPage, renderPageToCanvas } from '../../domain/board/render.js';
@@ -19,6 +22,7 @@ export class BoardEditor {
     this.tool = 'pen'; this.color = '#111111'; this.width = 4; this.eraserSize = 24;
     this.views = new Map(); // mỗi trang nhớ góc nhìn riêng (không lưu vào bài giảng)
     this.selection = new Set(); this.clipboard = [];
+    this.ruler = null; this.protractor = null; this.shapeKind = 'line';
     this.live = null; this.gesture = null; this.hover = null; this.laserTrail = [];
     this.revision = 0; this.savedRevision = 0; this.pointers = new Map(); this.raf = 0;
 
@@ -34,7 +38,7 @@ export class BoardEditor {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
-    this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.laserPos = null; this.invalidate(); });
+    this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.hoverLogical = null; this.laserPos = null; this.invalidate(); });
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(stage);
     this.resize(true);
@@ -68,9 +72,20 @@ export class BoardEditor {
   }
 
   // ---- công cụ ----
-  setTool(tool) { this.tool = tool; if (tool !== 'select') this.selection.clear(); this.canvas.dataset.tool = tool; this.laserTrail = []; this.laserPos = null; this.lctx.clearRect(0, 0, this.cssW, this.cssH); this.invalidate(); this.onChange(); }
-  setColor(c) { this.color = c; this.onChange(); }
-  setWidth(w) { this.width = w; this.onChange(); }
+  setTool(tool, shapeKind) { this.tool = tool; if (shapeKind) this.shapeKind = shapeKind; if (tool !== 'select') this.selection.clear(); this.canvas.dataset.tool = tool === 'shape' || tool === 'compass' ? 'pen' : tool; this.laserTrail = []; this.laserPos = null; this.lctx.clearRect(0, 0, this.cssW, this.cssH); this.invalidate(); this.onChange(); }
+  setColor(c) { this.color = c; if (this.selection.size) this.patchSelected((it) => (it.type === 'stroke' || it.type === 'shape' || it.type === 'text' || it.type === 'vartable' ? { color: c } : null)); this.onChange(); }
+  setWidth(w) { this.width = w; if (this.selection.size) this.patchSelected((it) => (it.type === 'stroke' || it.type === 'shape' ? { width: w } : null)); this.onChange(); }
+  /** Áp dụng thay đổi lên các đối tượng đang chọn (một bước Undo). fn(it) trả về phần cần đổi hoặc null. */
+  patchSelected(fn) {
+    let changed = false;
+    const items = this.page.items.map((it) => { if (!this.selection.has(it.id)) return it; const patch = fn(it); if (!patch) return it; changed = true; return { ...it, ...patch }; });
+    if (changed) this.commit(M.replaceItems(this.pages, this.pageId, items));
+  }
+  selected() { return this.page.items.filter((i) => this.selection.has(i.id)); }
+  /** Thay một đối tượng theo id bằng bản mới (dùng khi sửa đồ thị). */
+  replaceItem(id, next) { this.commit(M.replaceItems(this.pages, this.pageId, this.page.items.map((i) => (i.id === id ? { ...next, id } : i)))); }
+  toggleRuler(on = !this.ruler) { this.ruler = on ? (this.ruler ?? newRuler(...this.centerOfView())) : null; this.onChange(); this.invalidate(); return !!this.ruler; }
+  toggleProtractor(on = !this.protractor) { this.protractor = on ? (this.protractor ?? newProtractor(...this.centerOfView())) : null; this.onChange(); this.invalidate(); return !!this.protractor; }
 
   // ---- trang ----
   selectPage(id) { if (this.pages.some((p) => p.id === id)) { this.pageId = id; this.selection.clear(); this.onChange(); this.invalidate(); } }
@@ -118,6 +133,12 @@ export class BoardEditor {
     const item = { id: M.uid(), type: 'image', x: cx - (w * k) / 2, y: cy - (h * k) / 2, w: w * k, h: h * k, src };
     this.addItems([item]); this.setTool('select'); this.selection = new Set([item.id]); this.invalidate();
   }
+  /** Đặt đối tượng vào giữa vùng đang nhìn và chọn nó. */
+  place(item) {
+    const [cx, cy] = this.centerOfView(); const it = { ...item, id: M.uid(), x: cx - item.w / 2, y: cy - item.h / 2 };
+    this.addItems([it]); this.setTool('select'); this.selection = new Set([it.id]); this.invalidate(); this.onChange(); return it;
+  }
+  insertSolid(solid) { const b = solidDefaultBox(solid, 360); return this.place({ type: 'shape', kind: 'solid', solid, hidden: true, labels: true, w: b.w, h: b.h, color: this.color, width: Math.max(2, Math.min(this.width, 6)), flipX: false, flipY: false, label: '' }); }
   insertText(text) {
     const size = 30; const [cx, cy] = this.centerOfView(); const box = M.textBox(text, size);
     const item = { id: M.uid(), type: 'text', x: cx - box.w / 2, y: cy - box.h / 2, w: box.w, h: box.h, text, size, color: this.color };
@@ -134,7 +155,15 @@ export class BoardEditor {
     if (this.pointers.size > 2 || (e.pointerType === 'mouse' && e.button === 1)) return;
     const [x, y] = this.toLogical(sx, sy);
     const before = this.pages;
+    const hdl = hitHandle(overlayHandles(this.ruler, this.protractor, this.view.s), x, y, this.view.s);
+    if (hdl) { const tgt = this[hdl.target]; this.gesture = { kind: 'overlay', hdl, dx: tgt.cx - x, dy: tgt.cy - y, before }; return; }
     if (this.tool === 'hand' || (e.pointerType === 'mouse' && e.button === 2)) { this.gesture = { kind: 'pan', sx, sy, vx: this.view.x, vy: this.view.y, before }; return; }
+    if (this.tool === 'shape') { this.gesture = { kind: 'shape', x0: x, y0: y, before }; return; }
+    if (this.tool === 'compass') { this.gesture = { kind: 'compass', c: [x, y], before }; return; }
+    if (this.tool === 'pen' && this.ruler) {
+      const edge = rulerEdgeNear(this.ruler, [x, y], 14 / this.view.s);
+      if (edge) { const [a] = snapLineToEdge(edge, [x, y], [x, y]); this.live = { id: M.uid(), type: 'stroke', v: 2, points: [[a[0], a[1], 1], [a[0], a[1], 1]], color: this.color, width: this.width }; this.gesture = { kind: 'rule', edge, p1: [x, y], before }; this.invalidate(); return; }
+    }
     if (this.tool === 'pen') {
       this.live = { id: M.uid(), type: 'stroke', v: 2, points: [[x, y, e.pointerType === 'pen' && e.pressure ? widthFactor({ speed: 0, pressure: e.pressure, isPen: true }) : 1]], color: this.color, width: this.width };
       this.lastT = e.timeStamp; this.lastF = this.live.points[0][2];
@@ -167,10 +196,19 @@ export class BoardEditor {
     if (this.pinch && this.pointers.size >= 2) { this.pinchMove(); return; }
     const g = this.gesture;
     if (this.tool === 'eraser') { this.hover = [sx, sy]; if (!g) this.invalidate(); }
+    if (this.protractor) { this.hoverLogical = this.toLogical(sx, sy); if (!g) this.invalidate(); }
     if (this.tool === 'laser') this.laserAt(sx, sy); // con trỏ laser theo chuột/bút ngay cả khi chưa nhấn
     if (this.tool === 'select' && !g) this.canvas.style.cursor = this.handleAt(sx, sy) ? 'nwse-resize' : '';
     if (!g) return;
     const [x, y] = this.toLogical(sx, sy);
+    if (g.kind === 'overlay') {
+      const tgt = this[g.hdl.target];
+      if (g.hdl.act === 'move') { tgt.cx = x + g.dx; tgt.cy = y + g.dy; } else tgt.angle = Math.atan2(y - tgt.cy, x - tgt.cx);
+      this.invalidate(); return;
+    }
+    if (g.kind === 'rule') { const [a, b] = snapLineToEdge(g.edge, g.p1, [x, y]); this.live.points = [[a[0], a[1], 1], [b[0], b[1], 1]]; this.invalidate(); return; }
+    if (g.kind === 'shape') { this.live = this.shapeFrom(g, x, y, e.shiftKey); this.invalidate(); return; }
+    if (g.kind === 'compass') { g.p = [x, y]; this.invalidate(); return; }
     if (g.kind === 'pan') { this.view.x = g.vx + (sx - g.sx); this.view.y = g.vy + (sy - g.sy); this.invalidate(); return; }
     if (g.kind === 'pen') {
       const events = e.getCoalescedEvents?.() ?? [e];
@@ -209,13 +247,32 @@ export class BoardEditor {
     if (this.pinch) { if (this.pointers.size < 2) this.pinch = null; return; }
     const g = this.gesture; if (!g) return;
     this.gesture = null;
-    if (g.kind === 'pen' && this.live) {
+    if (g.kind === 'rule' && this.live) {
+      const st = this.live; this.live = null; const [a, b] = st.points;
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) * this.view.s >= 3) { st.points = [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 1], b]; this.commit(M.addItems(this.pages, this.pageId, [st])); } else this.invalidate();
+    } else if (g.kind === 'shape') {
+      const it = this.live; this.live = null;
+      if (it && (it.w * this.view.s >= 6 || it.h * this.view.s >= 6)) { this.commit(M.addItems(this.pages, this.pageId, [it])); this.setTool('select'); this.selection = new Set([it.id]); this.onShapeCreated?.(it); } else this.invalidate();
+    } else if (g.kind === 'compass') {
+      const c = g.p ? compassCircle(g.c, g.p, 4 / this.view.s) : null; // chạm nhẹ không tạo hình ngoài ý muốn
+      if (c) { const it = { id: M.uid(), type: 'shape', kind: 'circle', x: c.cx - c.r, y: c.cy - c.r, w: 2 * c.r, h: 2 * c.r, color: this.color, width: this.width, flipX: false, flipY: false, label: '' }; this.commit(M.addItems(this.pages, this.pageId, [it])); }
+      this.invalidate();
+    } else if (g.kind === 'overlay') { this.invalidate(); this.onChange(); }
+    else if (g.kind === 'pen' && this.live) {
       const stroke = this.live; this.live = null;
       stroke.points = finishInk(stroke.points);
       this.commit(M.addItems(this.pages, this.pageId, [stroke]));
     } else if (g.kind === 'erase' || g.kind === 'move' || g.kind === 'scale') this.endGesture(g.before);
     else if (g.kind === 'marquee') this.invalidate();
     this.onChange();
+  }
+  shapeFrom(g, x, y, shift) {
+    let dx = x - g.x0, dy = y - g.y0; const kind = this.shapeKind;
+    if (shift) {
+      if (kind === 'line' || kind === 'arrow' || kind === 'vector') { const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4), len = Math.hypot(dx, dy); dx = Math.cos(a) * len; dy = Math.sin(a) * len; }
+      else { const m = Math.max(Math.abs(dx), Math.abs(dy)); dx = Math.sign(dx || 1) * m; dy = Math.sign(dy || 1) * m; }
+    }
+    return { id: M.uid(), type: 'shape', kind, x: Math.min(g.x0, g.x0 + dx), y: Math.min(g.y0, g.y0 + dy), w: Math.abs(dx), h: Math.abs(dy), flipX: dx < 0, flipY: dy < 0, color: this.color, width: this.width, label: '' };
   }
   cancelGesture() { if (this.gesture?.before) this.pages = this.gesture.before; this.gesture = null; this.live = null; this.invalidate(); }
   eraseTo(x, y) {
@@ -275,6 +332,8 @@ export class BoardEditor {
     ctx.lineWidth = 1.5 / v.s; ctx.strokeStyle = '#1d4ed8'; ctx.fillStyle = 'rgba(29,78,216,.08)';
     for (const it of page.items) if (this.selection.has(it.id)) { const b = itemBounds(it); const pad = 4 / v.s; ctx.setLineDash([6 / v.s, 4 / v.s]); ctx.strokeRect(b.x - pad, b.y - pad, b.w + 2 * pad, b.h + 2 * pad); ctx.setLineDash([]); }
     const g = this.gesture;
+    if (g?.kind === 'compass' && g.p) { const r = Math.hypot(g.p[0] - g.c[0], g.p[1] - g.c[1]); ctx.strokeStyle = this.color; ctx.lineWidth = this.width; ctx.setLineDash([8 / v.s, 6 / v.s]); ctx.beginPath(); ctx.arc(g.c[0], g.c[1], r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(g.c[0], g.c[1]); ctx.lineTo(g.p[0], g.p[1]); ctx.lineWidth = 1.5 / v.s; ctx.stroke(); ctx.fillStyle = '#0c2252'; ctx.font = `${15 / v.s}px sans-serif`; ctx.fillText(`R = ${Math.round(r)}`, g.p[0] + 8 / v.s, g.p[1] - 8 / v.s); }
+    drawOverlays(ctx, this.ruler, this.protractor, v.s, this.hoverLogical);
     if (g?.kind === 'marquee') { const x = Math.min(g.x, g.x2), y = Math.min(g.y, g.y2), w = Math.abs(g.x2 - g.x), h = Math.abs(g.y2 - g.y); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (this.tool === 'select') for (const h of this.handles()) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.rect(h.sx - 6, h.sy - 6, 12, 12); ctx.fill(); ctx.stroke(); }

@@ -4,6 +4,7 @@ import { db } from '../data/db.js';
 import { me, canEdit } from '../data/session.js';
 import { formatDate } from '../domain/format.js';
 import * as M from '../domain/board/model.js';
+import { mathPanel, geometryPanel, calcPanel } from './boardPanels.js';
 import { BoardEditor } from '../ui/board/editor.js';
 import { bindActions, confirmDialog, download, empty, formModal, openModal, options, toast } from '../ui/components.js';
 
@@ -125,6 +126,8 @@ export async function boardEditorPage(view, { params, onCleanup }) {
         <span class="board-group" aria-label="Màu">${COLORS.map((c) => html`<button class="swatch" data-color="${c}" style="background:${c}" title="Màu ${c}" aria-label="Màu ${c}"></button>`)}<input type="color" data-custom-color value="#111111" title="Chọn màu khác" aria-label="Chọn màu khác"></span>
         <span class="board-group" aria-label="Độ dày">${WIDTHS.map(([w, l]) => html`<button class="board-btn width" data-width="${w}" title="Nét ${l}" aria-label="Nét ${l}"><i style="height:${Math.min(w, 10)}px"></i></button>`)}</span>
         <span class="board-group"><button class="board-btn" data-act="zoomOut" title="Thu nhỏ" aria-label="Thu nhỏ">−</button><button class="board-btn" data-act="zoomReset" title="Về 100%"><span data-zoom>100%</span></button><button class="board-btn" data-act="zoomIn" title="Phóng to" aria-label="Phóng to">+</button></span>
+        <span class="board-group" aria-label="Toán học">
+          <button class="board-btn" data-panel="math" title="Hàm số và đồ thị">ƒ Hàm số</button><button class="board-btn" data-panel="geo" title="Hình học 2D/3D, dụng cụ">△ Hình học</button><button class="board-btn" data-panel="calc" title="Máy tính khoa học">🧮 Máy tính</button></span>
         <label class="board-group">Giấy <select data-paper aria-label="Mẫu giấy">${options(M.PAPERS.map((p) => [p.id, p.name]), 'grid')}</select></label>
         <label class="board-group"><input type="checkbox" data-title> Khung tiêu đề</label>
         <span class="spacer"></span><span class="muted board-hint" data-hint></span>
@@ -149,6 +152,7 @@ export async function boardEditorPage(view, { params, onCleanup }) {
     else if (draft) localStorage.removeItem(draftKey(row.id));
   } catch { localStorage.removeItem(draftKey(row.id)); }
 
+  const panels = {};
   let editor; let saving = false; let savedAt = row.updatedAt ?? ''; let current = row;
   const thumbCache = new WeakMap(); let thumbPages = null;
   let draftTimer = 0;
@@ -180,6 +184,8 @@ export async function boardEditorPage(view, { params, onCleanup }) {
     const nm = $('.board-name'); if (document.activeElement !== nm) nm.value = editor.meta.name;
     $('.board-state').textContent = !editable ? 'Chỉ xem' : saving ? 'Đang lưu…' : editor.dirty ? '● Chưa lưu' : savedAt ? `Đã lưu ${new Date(savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : '';
     $('[data-hint]').textContent = `Trang ${editor.pageIndex + 1}/${editor.pages.length}`;
+    root.querySelectorAll('[data-panel]').forEach((b) => b.classList.toggle('on', !!panels[b.dataset.panel] && !panels[b.dataset.panel].el.hidden));
+    panels.math?.syncSel(); panels.geo?.mark();
     drawThumbs();
     if (editable && editor.dirty) { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 1500); }
   }
@@ -188,6 +194,11 @@ export async function boardEditorPage(view, { params, onCleanup }) {
   }
 
   editor = new BoardEditor({ stage, project, onChange: sync });
+  const openPanel = (id) => {
+    if (!panels[id]) { panels[id] = id === 'math' ? mathPanel(stage, editor, toast) : id === 'geo' ? geometryPanel(stage, editor, sync, toast) : calcPanel(stage, editor, toast); panels[id].el.addEventListener('bp-close', sync); }
+    else panels[id].el.hidden = !panels[id].el.hidden;
+    sync();
+  };
   editor.setTool('pen'); if (restored) editor.touch(); sync();
   if (!editable) toast('Bạn chỉ có quyền xem bài giảng này.');
 
@@ -253,6 +264,7 @@ export async function boardEditorPage(view, { params, onCleanup }) {
     const t = e.target.closest('button, .board-thumb'); if (!t || !root.contains(t)) return;
     if (t.classList.contains('board-thumb')) return editor.selectPage(t.dataset.id);
     root.querySelector('.board-menu')?.removeAttribute('open');
+    if (t.dataset.panel) { if (!editable) return toast('Bạn chỉ có quyền xem.', 'error'); return openPanel(t.dataset.panel); }
     if (t.dataset.tool) return editor.setTool(t.dataset.tool);
     if (t.dataset.color) return editor.setColor(t.dataset.color);
     if (t.dataset.width) return editor.setWidth(Number(t.dataset.width));

@@ -1,5 +1,7 @@
 // Vẽ giấy + nét + đối tượng lên Canvas 2D. Dùng chung cho màn hình, hình thu nhỏ và xuất PNG/PDF.
 import { PAGE_W, PAGE_H } from './model.js';
+import { shapePrimitives, solidPrimitives } from './shapes.js';
+import { drawGraph, drawVarTable } from './graphRender.js';
 
 const imageCache = new Map();
 function entryFor(src) {
@@ -119,9 +121,27 @@ function drawInk(ctx, s) {
   for (const pt of p) { ctx.beginPath(); ctx.arc(pt[0], pt[1], Math.max(0.25, (s.width * pt[2]) / 2), 0, Math.PI * 2); ctx.fill(); }
 }
 
+function drawShape(ctx, it) {
+  ctx.save();
+  ctx.strokeStyle = it.color; ctx.fillStyle = it.color; ctx.lineWidth = it.width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const p of it.kind === 'solid' ? solidPrimitives(it) : shapePrimitives(it)) {
+    if (p.k === 'line') { ctx.setLineDash(p.dash ? [it.width * 2.5, it.width * 2.5] : []); ctx.beginPath(); ctx.moveTo(p.x1, p.y1); ctx.lineTo(p.x2, p.y2); ctx.stroke(); ctx.setLineDash([]); }
+    else if (p.k === 'poly') {
+      ctx.beginPath(); p.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); if (p.close) ctx.closePath();
+      if (it.kind === 'arrow' || it.kind === 'vector' || it.kind === 'axes') ctx.fill(); else ctx.stroke();
+    } else if (p.k === 'ellipse') { ctx.beginPath(); ctx.ellipse(p.cx, p.cy, Math.max(0.1, p.rx), Math.max(0.1, p.ry), 0, 0, Math.PI * 2); ctx.stroke(); }
+    else if (p.k === 'text') { ctx.font = `${p.size}px "Segoe UI", Arial, sans-serif`; ctx.textAlign = p.center ? 'center' : 'left'; ctx.textBaseline = 'middle'; ctx.fillText(p.t, p.x, p.y); }
+  }
+  ctx.restore();
+  return undefined;
+}
+
 export function drawItem(ctx, it, onImageLoad) {
   if (it.type === 'stroke') return drawStroke(ctx, it);
   if (it.type === 'image') { const img = imageFor(it.src, onImageLoad); if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h); else { ctx.strokeStyle = '#999'; ctx.strokeRect(it.x, it.y, it.w, it.h); } return undefined; }
+  if (it.type === 'shape') return drawShape(ctx, it);
+  if (it.type === 'graph') return drawGraph(ctx, it);
+  if (it.type === 'vartable') return drawVarTable(ctx, it);
   ctx.fillStyle = it.color; ctx.font = `${it.size}px "Segoe UI", Arial, sans-serif`; ctx.textBaseline = 'top';
   it.text.split('\n').forEach((line, i) => ctx.fillText(line, it.x, it.y + i * it.size * 1.3));
   return undefined;

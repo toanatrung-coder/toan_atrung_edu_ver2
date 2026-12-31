@@ -1,5 +1,6 @@
 // Hình học 2D cho bảng viết: chọn, tẩy, khung bao. Hàm thuần.
 import { uid } from './model.js';
+import { isLineLike, lineEnds } from './shapes.js';
 
 export function distToSegment(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
@@ -28,6 +29,7 @@ export function unionBounds(items) {
 const inside = (b, x, y, pad = 0) => x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
 
 export function hitItem(it, x, y, tol) {
+  if (it.type === 'shape' && isLineLike(it.kind)) { const e = lineEnds(it); return distToSegment(x, y, e.x1, e.y1, e.x2, e.y2) <= tol + it.width / 2 + 3; }
   if (it.type !== 'stroke') return inside(itemBounds(it), x, y, tol);
   if (!inside(itemBounds(it), x, y, tol)) return false;
   const reach = tol + it.width / 2;
