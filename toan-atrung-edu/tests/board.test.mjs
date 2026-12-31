@@ -137,3 +137,18 @@ test('Nét mực: chậm dày, nhanh mảnh, bút có lực dùng lực; thon đ
   assert.ok(Math.abs(out[5][1] - 3) < 3.1 && out[5][1] !== 6 * (5 % 2)); // đã làm mượt
   assert.equal(finishInk([[1, 1, 1]]).length, 1);
 });
+
+import { scaleItems } from '../src/domain/board/geometry.js';
+test('Phóng to/thu nhỏ quanh điểm neo: ảnh, chữ, nét; đối tượng không chọn giữ nguyên', () => {
+  const img = { id: 'i', type: 'image', x: 100, y: 100, w: 200, h: 100, src: 'data:image/png;base64,AA' };
+  const txt = { id: 't', type: 'text', x: 0, y: 0, w: 50, h: 30, text: 'a', size: 20, color: '#000' };
+  const st = stroke([[10, 10, 1], [20, 10, 1]], { id: 's', width: 4 });
+  const other = stroke([[1, 1]], { id: 'o' });
+  const out = scaleItems([img, txt, st, other], new Set(['i', 't', 's']), 100, 100, 2);
+  assert.deepEqual([out[0].x, out[0].y, out[0].w, out[0].h], [100, 100, 400, 200]);
+  assert.equal(out[1].size, 40); assert.equal(out[1].x, -100);
+  assert.equal(out[2].width, 8); assert.deepEqual(out[2].points[0], [-80, -80, 1]);
+  assert.equal(out[3], other);
+  const back = scaleItems(out, new Set(['i']), 100, 100, 0.5);
+  assert.deepEqual([back[0].w, back[0].h], [200, 100]);
+});
