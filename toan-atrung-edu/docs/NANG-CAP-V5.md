@@ -142,3 +142,8 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 ### v6.2b – Nét bút mềm + dòng kẻ cố định
 - Nét viết mới là "nét mực": độ dày thay đổi theo tốc độ (chậm dày, nhanh mảnh) hoặc lực nhấn với bút cảm ứng, làm mượt đường, thon đầu và cuối nét. Nét cũ (đã lưu trước đó) vẫn hiển thị như cũ.
 - Sửa lỗi dòng kẻ ngang bị trượt so với chữ khi kéo/zoom: mọi dòng kẻ nay nằm ở vị trí cố định theo trang. Không cần chạy lại schema.sql.
+
+### v6.2c – Nét tròn, laser theo con trỏ, đổi kích cỡ đối tượng
+- Nét mực vẽ thành một dải cong liền (Catmull-Rom) và làm mượt 2 lượt: chữ tròn, không gãy khúc.
+- Laser: chấm đỏ sáng theo con trỏ ngay khi di chuyển (không cần nhấn), có vệt mờ dần; không lưu vào bài giảng.
+- Công cụ Chọn: 4 tay nắm ở góc khung chọn, kéo để phóng to/thu nhỏ (giữ tỉ lệ) ảnh, chữ và nét; góc đối diện đứng yên; hoàn tác được.

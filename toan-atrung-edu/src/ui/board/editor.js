@@ -1,6 +1,6 @@
 // Lõi bảng viết: canvas, công cụ, pan/zoom, chọn, tẩy, Undo/Redo, trang. Không biết gì về thanh công cụ (DOM) hay nơi lưu.
 import * as M from '../../domain/board/model.js';
-import { eraseAt, hitTest, itemsInRect, unionBounds, itemBounds } from '../../domain/board/geometry.js';
+import { eraseAt, hitTest, itemsInRect, unionBounds, itemBounds, scaleItems } from '../../domain/board/geometry.js';
 import { widthFactor, finishInk } from '../../domain/board/ink.js';
 import { History } from '../../domain/board/history.js';
 import { drawPage, renderPageToCanvas } from '../../domain/board/render.js';
@@ -34,7 +34,7 @@ export class BoardEditor {
     this.canvas.addEventListener('pointermove', this.onPointerMove);
     this.canvas.addEventListener('pointerup', this.onPointerUp);
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
-    this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.invalidate(); });
+    this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.laserPos = null; this.invalidate(); });
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(stage);
     this.resize(true);
@@ -68,7 +68,7 @@ export class BoardEditor {
   }
 
   // ---- công cụ ----
-  setTool(tool) { this.tool = tool; if (tool !== 'select') this.selection.clear(); this.canvas.dataset.tool = tool; this.laserTrail = []; this.invalidate(); this.onChange(); }
+  setTool(tool) { this.tool = tool; if (tool !== 'select') this.selection.clear(); this.canvas.dataset.tool = tool; this.laserTrail = []; this.laserPos = null; this.lctx.clearRect(0, 0, this.cssW, this.cssH); this.invalidate(); this.onChange(); }
   setColor(c) { this.color = c; this.onChange(); }
   setWidth(w) { this.width = w; this.onChange(); }
 
@@ -141,8 +141,14 @@ export class BoardEditor {
       this.gesture = { kind: 'pen', before }; this.invalidate(); return;
     }
     if (this.tool === 'eraser') { this.gesture = { kind: 'erase', before }; this.eraseTo(x, y); return; }
-    if (this.tool === 'laser') { this.laserTrail.push({ x: sx, y: sy, t: performance.now() }); this.gesture = { kind: 'laser' }; this.tickLaser(); return; }
+    if (this.tool === 'laser') { this.laserAt(sx, sy); this.gesture = { kind: 'laser' }; return; }
     if (this.tool === 'select') {
+      const handle = this.handleAt(sx, sy);
+      if (handle) {
+        const b = this.selectionBounds(); const ax = handle.ax, ay = handle.ay;
+        const d0 = Math.max(1, Math.hypot(x - ax, y - ay));
+        this.gesture = { kind: 'scale', ax, ay, d0, minK: Math.max(0.05, 20 / Math.min(b.w, b.h)), maxK: Math.max(1, 3000 / Math.max(b.w, b.h)), before }; return;
+      }
       const hit = hitTest(this.page.items, x, y, 6 / this.view.s);
       if (hit) {
         if (e.shiftKey) { this.selection.has(hit.id) ? this.selection.delete(hit.id) : this.selection.add(hit.id); }
@@ -161,6 +167,8 @@ export class BoardEditor {
     if (this.pinch && this.pointers.size >= 2) { this.pinchMove(); return; }
     const g = this.gesture;
     if (this.tool === 'eraser') { this.hover = [sx, sy]; if (!g) this.invalidate(); }
+    if (this.tool === 'laser') this.laserAt(sx, sy); // con trỏ laser theo chuột/bút ngay cả khi chưa nhấn
+    if (this.tool === 'select' && !g) this.canvas.style.cursor = this.handleAt(sx, sy) ? 'nwse-resize' : '';
     if (!g) return;
     const [x, y] = this.toLogical(sx, sy);
     if (g.kind === 'pan') { this.view.x = g.vx + (sx - g.sx); this.view.y = g.vy + (sy - g.sy); this.invalidate(); return; }
@@ -178,7 +186,11 @@ export class BoardEditor {
       this.invalidate(); return;
     }
     if (g.kind === 'erase') { this.eraseTo(x, y); return; }
-    if (g.kind === 'laser') { this.laserTrail.push({ x: sx, y: sy, t: performance.now() }); return; }
+    if (g.kind === 'laser') return;
+    if (g.kind === 'scale') {
+      const k = Math.max(g.minK, Math.min(g.maxK, Math.hypot(x - g.ax, y - g.ay) / g.d0));
+      this.preview(M.replaceItems(g.before, this.pageId, scaleItems(g.before.find((pg) => pg.id === this.pageId).items, this.selection, g.ax, g.ay, k))); return;
+    }
     if (g.kind === 'move') {
       const dx = x - g.x, dy = y - g.y;
       if (!g.moved && Math.hypot(dx, dy) * this.view.s < 3) return;
@@ -201,7 +213,7 @@ export class BoardEditor {
       const stroke = this.live; this.live = null;
       stroke.points = finishInk(stroke.points);
       this.commit(M.addItems(this.pages, this.pageId, [stroke]));
-    } else if (g.kind === 'erase' || g.kind === 'move') this.endGesture(g.before);
+    } else if (g.kind === 'erase' || g.kind === 'move' || g.kind === 'scale') this.endGesture(g.before);
     else if (g.kind === 'marquee') this.invalidate();
     this.onChange();
   }
@@ -211,6 +223,21 @@ export class BoardEditor {
     const items = eraseAt(this.page.items, x, y, r);
     if (items) this.preview(M.replaceItems(this.pages, this.pageId, items));
     this.invalidate();
+  }
+  selectionBounds() { return unionBounds(this.page.items.filter((i) => this.selection.has(i.id))); }
+  /** Bốn tay nắm ở góc khung chọn (tọa độ màn hình). Kéo để phóng to/thu nhỏ quanh góc đối diện. */
+  handles() {
+    const b = this.selectionBounds(); if (!b) return [];
+    const v = this.view; const pad = 4 / v.s;
+    const x1 = b.x - pad, y1 = b.y - pad, x2 = b.x + b.w + pad, y2 = b.y + b.h + pad;
+    const bx2 = b.x + b.w, by2 = b.y + b.h; // điểm neo là góc thật của khung (không cộng đệm) để góc đối diện đứng yên
+    return [[x1, y1, bx2, by2], [x2, y1, b.x, by2], [x1, y2, bx2, b.y], [x2, y2, b.x, b.y]].map(([hx, hy, ax, ay]) => ({ sx: hx * v.s + v.x, sy: hy * v.s + v.y, ax, ay }));
+  }
+  handleAt(sx, sy) { const r = 11; return this.handles().find((h) => Math.abs(h.sx - sx) <= r && Math.abs(h.sy - sy) <= r) ?? null; }
+  /** Laser: điểm đỏ sáng + vệt mờ dần theo con trỏ, chỉ nằm trên lớp phủ, không lưu vào bài giảng (WB-010). */
+  laserAt(sx, sy) {
+    this.laserPos = [sx, sy]; this.laserTrail.push({ x: sx, y: sy, t: performance.now() });
+    if (!this.laserRaf) this.laserRaf = requestAnimationFrame(() => this.tickLaser());
   }
   pinchState() { const [a, b] = [...this.pointers.values()]; return { d: Math.hypot(a.sx - b.sx, a.sy - b.sy), cx: (a.sx + b.sx) / 2, cy: (a.sy + b.sy) / 2 }; }
   pinchMove() {
@@ -250,17 +277,24 @@ export class BoardEditor {
     const g = this.gesture;
     if (g?.kind === 'marquee') { const x = Math.min(g.x, g.x2), y = Math.min(g.y, g.y2), w = Math.abs(g.x2 - g.x), h = Math.abs(g.y2 - g.y); ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.tool === 'select') for (const h of this.handles()) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.rect(h.sx - 6, h.sy - 6, 12, 12); ctx.fill(); ctx.stroke(); }
     if (this.tool === 'eraser' && this.hover) { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(this.hover[0], this.hover[1], this.eraserSize / 2, 0, Math.PI * 2); ctx.stroke(); }
     this.onDraw?.();
   }
-  /** Laser: chấm sáng mờ dần, chỉ trên lớp phủ, KHÔNG vào dữ liệu bài giảng (WB-010). */
   tickLaser() {
+    this.laserRaf = 0;
     const { lctx, dpr } = this;
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, this.cssW, this.cssH);
     const now = performance.now();
-    this.laserTrail = this.laserTrail.filter((p) => now - p.t < 700);
-    this.laserTrail.forEach((p, i) => { const a = 1 - (now - p.t) / 700; lctx.fillStyle = `rgba(255,40,40,${a * 0.6})`; lctx.beginPath(); lctx.arc(p.x, p.y, 5 + (i === this.laserTrail.length - 1 ? 3 : 0), 0, Math.PI * 2); lctx.fill(); });
-    if (this.laserTrail.length || this.gesture?.kind === 'laser') this.laserRaf = requestAnimationFrame(() => this.tickLaser());
+    this.laserTrail = this.laserTrail.filter((p) => now - p.t < 600);
+    this.laserTrail.forEach((p) => { const a = 1 - (now - p.t) / 600; lctx.fillStyle = `rgba(255,40,40,${a * 0.45})`; lctx.beginPath(); lctx.arc(p.x, p.y, 4 + 6 * a, 0, Math.PI * 2); lctx.fill(); });
+    if (this.tool === 'laser' && this.laserPos) {
+      const [x, y] = this.laserPos;
+      const grad = lctx.createRadialGradient(x, y, 2, x, y, 16); grad.addColorStop(0, 'rgba(255,40,40,.55)'); grad.addColorStop(1, 'rgba(255,40,40,0)');
+      lctx.fillStyle = grad; lctx.beginPath(); lctx.arc(x, y, 16, 0, Math.PI * 2); lctx.fill();
+      lctx.fillStyle = '#ff2828'; lctx.beginPath(); lctx.arc(x, y, 6, 0, Math.PI * 2); lctx.fill();
+    }
+    if (this.laserTrail.length || (this.tool === 'laser' && this.laserPos)) this.laserRaf = requestAnimationFrame(() => this.tickLaser());
   }
 
   // ---- xuất ----

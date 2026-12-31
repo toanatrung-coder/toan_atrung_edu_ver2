@@ -76,17 +76,47 @@ function drawStroke(ctx, s) {
   ctx.stroke();
 }
 
-/** Nét mực mềm (v2): điểm = [x, y, hệ số độ dày]. Mỗi đoạn là đường cong bậc hai nối trung điểm, dày/mảnh mượt theo hệ số. */
+/** Đường cong Catmull-Rom qua các điểm, trả về điểm dày đặc [x, y, bán kính]. */
+export function smoothPath(p, width) {
+  const n = p.length, out = [];
+  const at = (i) => p[Math.max(0, Math.min(n - 1, i))];
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    const steps = Math.max(1, Math.min(10, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 2)));
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps, t2 = t * t, t3 = t2 * t;
+      const cr = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([cr(p0[0], p1[0], p2[0], p3[0]), cr(p0[1], p1[1], p2[1], p3[1]), (width * (p1[2] + (p2[2] - p1[2]) * t)) / 2]);
+    }
+  }
+  const last = p[n - 1]; out.push([last[0], last[1], (width * last[2]) / 2]);
+  return out;
+}
+
+/** Nét mực mềm (v2): điểm = [x, y, hệ số độ dày]. Vẽ thành một dải liền (đường cong trơn, dày/mỏng mượt) + hai đầu tròn. */
 function drawInk(ctx, s) {
   const p = s.points, n = p.length;
-  if (n === 1) { ctx.beginPath(); ctx.arc(p[0][0], p[0][1], (s.width * p[0][2]) / 2, 0, Math.PI * 2); ctx.fill(); return; }
-  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  for (let i = 1; i < n; i++) {
-    const a = i === 1 ? p[0] : mid(p[i - 1], p[i]);
-    const b = i === n - 1 ? p[n - 1] : mid(p[i], p[i + 1]);
-    ctx.lineWidth = Math.max(0.5, s.width * ((p[i - 1][2] + p[i][2]) / 2));
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(p[i][0], p[i][1], b[0], b[1]); ctx.stroke();
+  if (n === 1) { ctx.beginPath(); ctx.arc(p[0][0], p[0][1], Math.max(0.5, (s.width * p[0][2]) / 2), 0, Math.PI * 2); ctx.fill(); return; }
+  const q = smoothPath(p, s.width), m = q.length;
+  const left = [], right = [];
+  for (let i = 0; i < m; i++) {
+    const a = q[Math.max(0, i - 1)], b = q[Math.min(m - 1, i + 1)];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const len = Math.hypot(tx, ty) || 1; tx /= len; ty /= len;
+    const r = Math.max(0.25, q[i][2]);
+    left.push([q[i][0] - ty * r, q[i][1] + tx * r]); right.push([q[i][0] + ty * r, q[i][1] - tx * r]);
   }
+  ctx.beginPath();
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (let i = 1; i < m; i++) ctx.lineTo(left[i][0], left[i][1]);
+  const e = q[m - 1], st = q[0];
+  const angE = Math.atan2(right[m - 1][1] - e[1], right[m - 1][0] - e[0]);
+  ctx.arc(e[0], e[1], Math.max(0.25, e[2]), angE - Math.PI, angE, true);
+  for (let i = m - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+  const angS = Math.atan2(left[0][1] - st[1], left[0][0] - st[0]);
+  ctx.arc(st[0], st[1], Math.max(0.25, st[2]), angS - Math.PI, angS, true);
+  ctx.closePath(); ctx.fill();
+  // lấp lỗ ở khúc quanh gắt: tròn tại các điểm gốc
+  for (const pt of p) { ctx.beginPath(); ctx.arc(pt[0], pt[1], Math.max(0.25, (s.width * pt[2]) / 2), 0, Math.PI * 2); ctx.fill(); }
 }
 
 export function drawItem(ctx, it, onImageLoad) {

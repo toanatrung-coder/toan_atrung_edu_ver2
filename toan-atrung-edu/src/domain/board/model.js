@@ -94,6 +94,8 @@ export function translateItem(it, dx, dy) {
 export const moveItems = (pages, id, ids, dx, dy) =>
   setPage(pages, id, (p) => ({ ...p, items: p.items.map((it) => (ids.has(it.id) ? translateItem(it, dx, dy) : it)) }));
 
+export const replacePageItems = replaceItems;
+
 /** Ước lượng khung chữ để chọn/xuất ảnh mà không cần đo bằng canvas. */
 export function textBox(text, size) {
   const lines = String(text).split('\n');

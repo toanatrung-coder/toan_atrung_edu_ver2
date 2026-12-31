@@ -83,3 +83,13 @@ export function eraseAt(items, x, y, r) {
   }
   return changed ? out : null;
 }
+
+/** Phóng/thu các đối tượng được chọn quanh điểm neo (ax, ay) với hệ số k (giữ tỉ lệ). */
+export function scaleItem(it, ax, ay, k) {
+  const sx = (v) => ax + (v - ax) * k, sy = (v) => ay + (v - ay) * k;
+  if (it.type === 'stroke') return { ...it, width: Math.max(0.5, it.width * k), points: it.points.map((p) => [sx(p[0]), sy(p[1]), ...p.slice(2)]) };
+  const out = { ...it, x: sx(it.x), y: sy(it.y), w: it.w * k, h: it.h * k };
+  if (it.type === 'text') out.size = Math.max(6, it.size * k);
+  return out;
+}
+export const scaleItems = (items, ids, ax, ay, k) => items.map((it) => (ids.has(it.id) ? scaleItem(it, ax, ay, k) : it));

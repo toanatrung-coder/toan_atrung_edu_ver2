@@ -10,7 +10,8 @@ export function widthFactor({ speed, pressure, isPen, prev }) {
 /** Chốt nét: làm mượt vị trí (giữ nguyên đầu/cuối), thon đầu và cuối, làm tròn số để lưu gọn. */
 export function finishInk(points) {
   const n = points.length;
-  const sm = points.map((p, i) => (i === 0 || i === n - 1 ? p.slice() : [(points[i - 1][0] + 2 * p[0] + points[i + 1][0]) / 4, (points[i - 1][1] + 2 * p[1] + points[i + 1][1]) / 4, p[2]]));
+  const once = (pts) => pts.map((p, i) => (i === 0 || i === n - 1 ? p.slice() : [(pts[i - 1][0] + 2 * p[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * p[1] + pts[i + 1][1]) / 4, p[2]]));
+  const sm = once(once(points)); // hai lượt làm mượt: chữ tròn, không gãy khúc
   const ramp = Math.min(5, Math.floor(n / 2));
   for (let k = 0; k < ramp; k++) {
     sm[k][2] *= 0.4 + 0.6 * (k / ramp);
