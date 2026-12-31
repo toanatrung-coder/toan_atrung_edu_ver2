@@ -29,4 +29,12 @@ Trạng thái: NOT STARTED · IN PROGRESS · IMPLEMENTED · TESTING · VERIFIED 
 | NFR-010 | Phiên bản định dạng | VERIFIED | Unit test migrate |
 | NFR-001 | Độ trễ <100 ms với 1000 nét | NOT STARTED | Chưa đo |
 | NFR-003/004/007/008/009 | Tương thích, dễ dùng, mở rộng, truy cập bàn phím, phục hồi lỗi | TESTING | Có phím tắt, tooltip, aria-label; chưa kiểm toàn diện |
-| GM, MT, CL, DC, TL, SY-002 | Hình học, toán, máy tính, tài liệu, tiện ích | NOT STARTED | Các Phase 2–3 |
+| GM-001 | Hình 2D (đoạn, mũi tên, chữ nhật, tròn, tam giác, tam giác vuông, trục Oxy) | VERIFIED | Unit + e2e29. Shift để vẽ đều/45°. Chưa có xoay đối tượng |
+| GM-002 | Hình khối 3D (hộp, lập phương, lăng trụ TG, chóp TG, chóp tứ giác) | VERIFIED* | *Là hình VECTOR phối cảnh cavalier, không xoay 3D tương tác. Có tùy chọn nét khuất và tên đỉnh |
+| GM-003 | Tab Vật lý | IMPLEMENTED | Chỉ vectơ lực; các công cụ khác hiển thị "chưa khả dụng" (nút vô hiệu) |
+| GM-004 | Vectơ lực có nhãn | VERIFIED | e2e29 |
+| GM-005/006/007 | Thước, thước đo độ 180°, compa | VERIFIED | Thước bắt nét thẳng sát mép (sai số 0), đo góc có unit test, compa có bán kính tối thiểu. Chưa thử bút cảm ứng thật |
+| MT-001..010 | Biểu thức (parser whitelist, không eval), nút ký hiệu, mẫu hàm, miền Oxy + đặt lại, lưới/số trục, nhiều đồ thị, giao điểm, cực trị, bảng biến thiên, chèn đồ thị/bảng, màu từng hàm | VERIFIED* | *Giao điểm/cực trị tính số khi đạo hàm không rút gọn được (đánh dấu ≈). Bảng biến thiên tự động từ chối hàm tuần hoàn/miền rời nhau và báo lý do |
+| CL-001..003 | Máy tính khoa học, DEG/RAD, Ans, lịch sử, Chụp LCD | VERIFIED | Tính bằng cùng parser whitelist. Chụp LCD chỉ lấy màn hình máy tính |
+| Công thức KaTeX trên bảng | (không thuộc danh mục MT của SRS) | DEFERRED | Cần chuyển TeX → canvas; để Phase sau |
+| DC, TL, SY-002 | Tài liệu, tiện ích, cài đặt ứng dụng | NOT STARTED | Phase 3 |

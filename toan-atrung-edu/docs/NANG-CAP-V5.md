@@ -147,3 +147,9 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Nét mực vẽ thành một dải cong liền (Catmull-Rom) và làm mượt 2 lượt: chữ tròn, không gãy khúc.
 - Laser: chấm đỏ sáng theo con trỏ ngay khi di chuyển (không cần nhấn), có vệt mờ dần; không lưu vào bài giảng.
 - Công cụ Chọn: 4 tay nắm ở góc khung chọn, kéo để phóng to/thu nhỏ (giữ tỉ lệ) ảnh, chữ và nét; góc đối diện đứng yên; hoàn tác được.
+
+
+## v6.3 – Bảng viết Phase 2: Toán, Hình học, Máy tính
+- Nút **ƒ Hàm số**, **△ Hình học**, **🧮 Máy tính** trên thanh công cụ bảng viết (bảng nổi, kéo được).
+- Đồ thị nhiều hàm, giao điểm, cực trị, bảng biến thiên; hình 2D/3D, vectơ lực, thước, thước đo độ, compa; máy tính khoa học và "Chụp LCD".
+- **Không đổi cơ sở dữ liệu → KHÔNG cần chạy lại schema.sql.** Chỉ tải nội dung thư mục lên (không ghi đè `config.js`), rồi Ctrl+F5.

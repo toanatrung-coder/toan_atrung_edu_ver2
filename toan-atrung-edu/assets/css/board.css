@@ -38,3 +38,29 @@
 .board-canvas[data-tool="pen"] { cursor: crosshair; } .board-canvas[data-tool="hand"] { cursor: grab; } .board-canvas[data-tool="eraser"] { cursor: none; } .board-canvas[data-tool="laser"] { cursor: none; }
 body.board-open { overflow: hidden; }
 @media (max-width: 800px) { .board-pages { width: 110px; } .board-name { min-width: 120px; } }
+
+/* ---- Giai đoạn 2: bảng nổi Hàm số / Hình học / Máy tính ---- */
+.board-stage { position: relative; }
+.bp { position: absolute; z-index: 20; background: #fff; border: 1px solid #c9d3ea; border-radius: 12px; box-shadow: 0 10px 30px rgba(12,34,82,.28); max-height: calc(100% - 24px); display: flex; flex-direction: column; font-size: 13px; color: #172033; }
+.bp[hidden] { display: none; }
+.bp-head { display: flex; justify-content: space-between; align-items: center; background: #0c2252; color: #fff; padding: 7px 10px; border-radius: 11px 11px 0 0; cursor: move; touch-action: none; user-select: none; }
+.bp-x { background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; }
+.bp-body { padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.bp-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bp-b { background: #eef2fb; color: #0c2252; border: 1px solid #c9d3ea; border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
+.bp-b:hover:not(:disabled) { background: #dbe6fb; } .bp-b:disabled { opacity: .45; cursor: not-allowed; }
+.bp-b.on { background: #f5b81c; border-color: #f5b81c; } .bp-b.primary { background: #1d4ed8; color: #fff; border-color: #1d4ed8; } .bp-b.sm { padding: 3px 8px; }
+.bp-func { display: flex; gap: 5px; align-items: center; padding: 3px; border-radius: 8px; } .bp-func.on { background: #fff6dc; }
+.bp-func input[type=color] { width: 28px; height: 28px; padding: 0; border: 0; background: none; }
+.bp-expr { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid #b9c5e2; border-radius: 6px; font: 14px Consolas, monospace; }
+.bp-sym { display: flex; flex-wrap: wrap; gap: 4px; }
+.bp-dom { border: 1px solid #dbe3f3; border-radius: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; } .bp-dom legend { font-weight: 700; padding: 0 4px; }
+.bp-dom input[type=number], .bp-dom input[type=text] { width: 64px; padding: 3px 5px; border: 1px solid #b9c5e2; border-radius: 6px; }
+.bp-err { color: #b42318; min-height: 0; } .bp-err:empty { display: none; }
+.bp-prev { width: 100%; border: 1px solid #dbe3f3; border-radius: 8px; background: #fff; }
+.bp-out { white-space: pre-wrap; background: #f4f6fb; border-radius: 8px; padding: 6px 8px; } .bp-out:empty { display: none; }
+.bp-hint { margin: 0; color: #5b6784; } .bp-tabs { display: flex; gap: 4px; }
+.bp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.bp-lcd { width: 100%; border-radius: 8px; border: 2px solid #5b6a4a; }
+.bp-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; } .bp-b.key { padding: 8px 0; text-align: center; } .bp-b.key.num { background: #fff; font-weight: 700; }
+@media (max-width: 700px) { .bp { width: calc(100% - 24px) !important; left: 12px !important; } }

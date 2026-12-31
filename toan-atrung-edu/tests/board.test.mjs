@@ -152,3 +152,92 @@ test('Phóng to/thu nhỏ quanh điểm neo: ảnh, chữ, nét; đối tượng
   const back = scaleItems(out, new Set(['i']), 100, 100, 0.5);
   assert.deepEqual([back[0].w, back[0].h], [200, 100]);
 });
+
+import { shapePrimitives, solidPrimitives, solidFrame, SHAPES, SOLIDS, lineEnds, solidDefaultBox } from '../src/domain/board/shapes.js';
+import { rulerEdges, rulerEdgeNear, snapLineToEdge, protractorReading, protractorPoint, compassCircle } from '../src/domain/board/tools.js';
+
+test('GM-001: các hình 2D có đúng hình dạng, vị trí', () => {
+  const base = { type: 'shape', x: 100, y: 50, w: 200, h: 100, width: 4, color: '#000' };
+  const prim = (kind, extra = {}) => shapePrimitives({ ...base, kind, ...extra });
+  assert.deepEqual(prim('line')[0], { k: 'line', x1: 100, y1: 50, x2: 300, y2: 150, dash: false });
+  assert.deepEqual(lineEnds({ ...base, flipX: true }), { x1: 300, y1: 50, x2: 100, y2: 150 });
+  assert.equal(prim('arrow').length, 2); // thân + đầu mũi tên
+  const head = prim('arrow')[1]; assert.deepEqual(head.pts[0], [300, 150]); // đầu mũi tên ở điểm cuối (hướng đúng)
+  assert.deepEqual(prim('rect')[0].pts, [[100, 50], [300, 50], [300, 150], [100, 150]]);
+  assert.deepEqual(prim('circle')[0], { k: 'ellipse', cx: 200, cy: 100, rx: 100, ry: 50 });
+  assert.deepEqual(prim('triangle')[0].pts, [[200, 50], [300, 150], [100, 150]]);
+  assert.deepEqual(prim('rtriangle')[0].pts, [[100, 50], [100, 150], [300, 150]]);
+  assert.ok(prim('rtriangle').length === 2); // có dấu góc vuông
+  const axes = prim('axes'); assert.equal(axes.filter((p) => p.k === 'text').map((p) => p.t).join(''), 'xyO');
+  for (const s of SHAPES) assert.ok(prim(s.id).length >= 1, s.id);
+});
+
+test('GM-004: vector lực có chiều, nhãn bật/tắt', () => {
+  const v = { type: 'shape', kind: 'vector', x: 0, y: 0, w: 100, h: 0, flipX: false, width: 4, label: 'F' };
+  const p = shapePrimitives(v);
+  assert.ok(p.some((q) => q.k === 'text' && q.t === 'F'));
+  assert.equal(shapePrimitives({ ...v, label: '' }).some((q) => q.k === 'text'), false);
+  assert.deepEqual(shapePrimitives(v)[1].pts[0], [100, 0]);
+  const rev = shapePrimitives({ ...v, flipX: true })[1]; assert.deepEqual(rev.pts[0], [0, 0]);
+  const short = shapePrimitives({ ...v, w: 100 }), long = shapePrimitives({ ...v, w: 300 });
+  assert.ok(long[0].x2 > short[0].x2); // độ dài tương đối
+});
+
+test('GM-002: hình khối đúng mẫu, không méo khi đổi kích thước, nét khuất tùy chọn', () => {
+  for (const s of SOLIDS) {
+    const f = solidFrame(s.id); const box = solidDefaultBox(s.id, 400);
+    const it = { type: 'shape', kind: 'solid', solid: s.id, x: 10, y: 20, w: box.w, h: box.h };
+    const prim = solidPrimitives(it);
+    const lines = prim.filter((p) => p.k === 'line');
+    assert.ok(lines.length >= 6, s.id);
+    assert.ok(lines.some((l) => l.dash), `${s.id} có nét khuất`);
+    assert.equal(solidPrimitives({ ...it, hidden: false }).filter((p) => p.k === 'line').every((l) => !l.dash), true);
+    assert.equal(solidPrimitives({ ...it, labels: false }).some((p) => p.k === 'text'), false);
+    // đổi kích thước theo tỉ lệ → cùng hình (chỉ phóng to)
+    const k = 2; const big = solidPrimitives({ ...it, x: 0, y: 0, w: box.w * k, h: box.h * k });
+    const small = solidPrimitives({ ...it, x: 0, y: 0, w: box.w, h: box.h });
+    const a = small.find((p) => p.k === 'line'), b = big.find((p) => p.k === 'line');
+    assert.ok(Math.abs(b.x2 - b.x1 - k * (a.x2 - a.x1)) < 1e-6 && Math.abs(b.y2 - b.y1 - k * (a.y2 - a.y1)) < 1e-6, s.id);
+    // hộp bao rộng gấp đôi chiều cao vẫn giữ tỉ lệ (không kéo giãn)
+    const wide = solidPrimitives({ ...it, x: 0, y: 0, w: box.w * 3, h: box.h });
+    const wl = wide.find((p) => p.k === 'line');
+    assert.ok(Math.abs((wl.x2 - wl.x1) / (a.x2 - a.x1) - (wl.y2 - wl.y1 === 0 || a.y2 - a.y1 === 0 ? (wl.x2 - wl.x1) / (a.x2 - a.x1) : (wl.y2 - wl.y1) / (a.y2 - a.y1))) < 1e-6, s.id);
+  }
+  const names = (id) => solidPrimitives({ type: 'shape', kind: 'solid', solid: id, x: 0, y: 0, w: 400, h: 300 }).filter((p) => p.k === 'text').map((p) => p.t).sort().join(',');
+  assert.equal(names('cube'), "A,A',B,B',C,C',D,D'"); assert.equal(names('pyramid4'), 'A,B,C,D,S'); assert.equal(names('prism3'), "A,A',B,B',C,C'");
+  assert.throws(() => solidFrame('x'), /Không có khối/);
+});
+
+test('GM-005: thước thẳng chỉ căn nét khi bắt đầu sát cạnh thước', () => {
+  const r = { cx: 500, cy: 300, angle: 0 };
+  const e = rulerEdges(r);
+  assert.deepEqual(e.top[0], [-100, 265]); assert.deepEqual(e.top[1], [1100, 265]);
+  const edge = rulerEdgeNear(r, [400, 270], 12); assert.ok(edge);
+  const [a, b] = snapLineToEdge(edge, [400, 270], [700, 330]);
+  assert.deepEqual([a[1], b[1]], [265, 265]); assert.deepEqual([a[0], b[0]], [400, 700]); // thẳng tuyệt đối dù tay lệch
+  assert.equal(rulerEdgeNear(r, [400, 100], 12), null); // xa thước → vẽ tự do
+  assert.equal(rulerEdgeNear(r, [5000, 270], 12), null);  // ngoài chiều dài thước
+  const tilted = { cx: 0, cy: 0, angle: Math.PI / 4 };
+  const te = rulerEdgeNear(tilted, rulerEdges(tilted).top[0].map((v, i) => v + (i ? 1 : 0) + 100 * Math.SQRT1_2), 6); assert.ok(te);
+  const [p, q] = snapLineToEdge(rulerEdges(tilted).top, [0, 0], [300, 0]);
+  assert.ok(Math.abs((q[1] - p[1]) - (q[0] - p[0])) < 1e-6); // dọc theo 45°
+});
+
+test('GM-006: thước đo độ đọc đúng 0°, 90°, 180° và theo góc xoay', () => {
+  const pr = { cx: 400, cy: 400, angle: 0, r: 300 };
+  assert.equal(protractorReading(pr, [700, 400]), 0);
+  assert.equal(protractorReading(pr, [400, 100]), 90);
+  assert.equal(protractorReading(pr, [100, 400]), 180);
+  assert.equal(protractorReading(pr, [400 + 100, 400 - 100]), 45);
+  assert.equal(protractorReading(pr, [400, 500]), null); // dưới đáy
+  for (const deg of [0, 30, 90, 150, 180]) assert.ok(Math.abs(protractorReading(pr, protractorPoint(pr, deg)) - deg) < 0.11);
+  const rot = { ...pr, angle: Math.PI / 2 }; // xoay 90° theo chiều kim đồng hồ: 0° hướng xuống
+  assert.equal(protractorReading(rot, [400, 700]), 0);
+  for (const deg of [0, 45, 90, 135, 180]) assert.ok(Math.abs(protractorReading(rot, protractorPoint(rot, deg)) - deg) < 0.11);
+});
+
+test('GM-007: compa tạo đường tròn đúng tâm/bán kính, bỏ thao tác quá nhỏ', () => {
+  assert.deepEqual(compassCircle([100, 100], [103, 104]), { cx: 100, cy: 100, r: 5 });
+  assert.equal(compassCircle([100, 100], [101, 100]), null);
+  for (const r of [10, 50, 333]) assert.equal(compassCircle([0, 0], [r, 0]).r, r);
+});
