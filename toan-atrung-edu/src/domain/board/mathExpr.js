@@ -5,14 +5,18 @@ const FUNCS = {
   asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
   ln: Math.log, log: Math.log10, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp,
   floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  int: Math.trunc, intg: Math.floor,
   fact: (v) => { if (!Number.isInteger(v) || v < 0 || v > 170) return NaN; let r = 1; for (let i = 2; i <= v; i++) r *= i; return r; }, pct: (v) => v / 100,
 };
 const fact = (v) => FUNCS.fact(v);
+const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
 const FUNCS2 = {
+  gcd: (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? gcd(a, b) : NaN),
+  lcm: (a, b) => (Number.isInteger(a) && Number.isInteger(b) ? (a && b ? Math.abs(a * b) / gcd(a, b) : 0) : NaN),
   ncr: (n, r) => (Number.isInteger(n) && Number.isInteger(r) && r >= 0 && r <= n ? Math.round(fact(n) / (fact(r) * fact(n - r))) : NaN),
   npr: (n, r) => (Number.isInteger(n) && Number.isInteger(r) && r >= 0 && r <= n ? Math.round(fact(n) / fact(n - r)) : NaN),
 };
-const MEM_VARS = ['a', 'b', 'c', 'd', 'f', 'm', 'y'];
+const MEM_VARS = ['a', 'b', 'c', 'd', 'f', 'm', 'y', 'z', 'q'];
 const ALIASES = { arcsin: 'asin', arccos: 'acos', arctan: 'atan', lg: 'log', tg: 'tan', cotan: 'cot' };
 const CONSTS = { pi: Math.PI, e: Math.E };
 const TRIG = new Set(['sin', 'cos', 'tan', 'cot']);

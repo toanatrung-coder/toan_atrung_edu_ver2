@@ -1,23 +1,29 @@
 // Lõi máy tính khoa học kiểu fx-580VN X (bố cục phím riêng của QT, không dùng tên/logo hãng). Không dùng eval.
 import { parse, compile } from './mathExpr.js';
 
-export const VARS = ['a', 'b', 'c', 'd', 'f', 'm', 'x', 'y'];
-const FUNC_TOKENS = ['asin(', 'acos(', 'atan(', 'sin(', 'cos(', 'tan(', 'ln(', 'log(', 'sqrt(', 'cbrt(', 'abs(', 'Ans'];
+export const VARS = ['a', 'b', 'c', 'd', 'f', 'm', 'x', 'y', 'z', 'q']; // q = biến E (tránh trùng hằng e)
+const FUNC_TOKENS = ['asin(', 'acos(', 'atan(', 'sin(', 'cos(', 'tan(', 'ln(', 'log(', 'sqrt(', 'cbrt(', 'abs(', 'intg(', 'int(', 'Ans'];
+const NA = { na: true };
 
-/** Hàng phím: id, nhãn, nhãn SHIFT, ký tự ALPHA, văn bản chèn bình thường / khi SHIFT / khi ALPHA. */
-export const KEYS = [
-  ['shift', 'SHIFT'], ['alpha', 'ALPHA'], ['left', '◀'], ['right', '▶'], ['mode', 'DEG/RAD'],
-  { id: 'frac', l: 'a/b' }, { id: 'sqrt', l: '√', s: '∛', ins: 'sqrt(', sins: 'cbrt(' }, { id: 'sq', l: 'x²', s: 'x³', ins: '^2', sins: '^3' }, { id: 'pow', l: 'xʸ', s: 'ʸ√x', ins: '^', sins: '^(1÷' }, { id: 'log', l: 'log', s: '10ˣ', a: 'C', ins: 'log(', sins: '10^(' },
-  { id: 'ln', l: 'ln', s: 'eˣ', a: 'B', ins: 'ln(', sins: 'e^(' }, { id: 'neg', l: '(−)', a: 'A', ins: '−' }, { id: 'lp', l: '(', s: '%', ins: '(', sins: '%' }, { id: 'rp', l: ')', a: 'F', ins: ')' }, ['sd', 'S⇔D', 'Y'],
-  { id: 'sin', l: 'sin', s: 'sin⁻¹', a: 'D', ins: 'sin(', sins: 'asin(' }, { id: 'cos', l: 'cos', s: 'cos⁻¹', a: 'X', ins: 'cos(', sins: 'acos(' }, { id: 'tan', l: 'tan', s: 'tan⁻¹', a: 'Y', ins: 'tan(', sins: 'atan(' }, ['rcl', 'RCL', 'STO'], { id: 'inv', l: 'x⁻¹', s: 'x!', ins: '^(−1)', sins: '!' },
-  { id: '7', l: '7', ins: '7', num: 1 }, { id: '8', l: '8', ins: '8', num: 1 }, { id: '9', l: '9', ins: '9', num: 1 }, ['del', 'DEL'], ['ac', 'AC'],
-  { id: '4', l: '4', ins: '4', num: 1 }, { id: '5', l: '5', ins: '5', num: 1 }, { id: '6', l: '6', ins: '6', num: 1 }, { id: 'mul', l: '×', s: 'nPr', ins: '×', sins: ' npr ' }, { id: 'div', l: '÷', s: 'nCr', ins: '÷', sins: ' ncr ' },
-  { id: '1', l: '1', ins: '1', num: 1 }, { id: '2', l: '2', ins: '2', num: 1 }, { id: '3', l: '3', ins: '3', num: 1 }, { id: 'add', l: '+', s: 'M+', ins: '+' }, { id: 'sub', l: '−', s: 'M−', ins: '−' },
-  { id: '0', l: '0', ins: '0', num: 1 }, { id: 'dot', l: '.', ins: '.' }, { id: 'exp', l: '×10ˣ', s: 'π', ins: '×10^', sins: 'π' }, { id: 'ans', l: 'Ans', s: 'Ans', a: 'M', ins: 'Ans' }, ['eq', '='],
-].map((k) => (Array.isArray(k) ? { id: k[0], l: k[1], a: k[0] === 'rcl' ? undefined : k[2], s: k[0] === 'rcl' ? k[2] : undefined, special: true } : k));
+/** Bố cục phím tham khảo máy ClassWiz: s/a = nhãn SHIFT/ALPHA; ins/sins/ains = văn bản chèn. Phím chưa làm có na:true. */
+const K = (id, l, o = {}) => ({ id, l, ...o });
+export const LAYOUT = [
+  { cls: 'r-top', keys: [K('shift', 'SHIFT'), K('alpha', 'ALPHA'), K('pad', ''), K('menu', 'MENU', { s: 'SETUP' }), K('on', 'ON')] },
+  { cls: 'r-4', keys: [K('optn', 'OPTN', { na: true }), K('calc', 'CALC', { s: 'SOLVE', na: true }), K('integ', '∫', { s: 'd/dx', na: true, span: 2 }), K('xv', 'x', { ins: 'X', span: 2 })] },
+  { cls: 'r-6', keys: [K('frac', '▭⁄▭'), K('sqrt', '√', { s: '∛', ins: 'sqrt(', sins: 'cbrt(' }), K('sq', 'x²', { s: 'x³', a: 'DEC', ins: '^2', sins: '^3', ana: true }), K('pow', 'x▪', { s: '▪√▪', a: 'HEX', ins: '^', sins: '^(1÷', ana: true }), K('logb', 'log▪', { s: '10▪', a: 'BIN', ins: 'log(', sins: '10^(', ana: true }), K('ln', 'ln', { s: 'eˣ', a: 'OCT', ins: 'ln(', sins: 'e^(', ana: true })],
+  },
+  { cls: 'r-6', keys: [K('neg', '(−)', { s: 'log', a: 'A', ins: '−', sins: 'log(', ains: 'A' }), K('dms', '° \' "', { s: 'FACT', a: 'B', na: true, ains: 'B' }), K('inv', 'x⁻¹', { s: 'x!', a: 'C', ins: '^(−1)', sins: '!', ains: 'C' }), K('sin', 'sin', { s: 'sin⁻¹', a: 'D', ins: 'sin(', sins: 'asin(', ains: 'D' }), K('cos', 'cos', { s: 'cos⁻¹', a: 'E', ins: 'cos(', sins: 'acos(', ains: 'E' }), K('tan', 'tan', { s: 'tan⁻¹', a: 'F', ins: 'tan(', sins: 'atan(', ains: 'F' })] },
+  { cls: 'r-6', keys: [K('sto', 'STO', { s: 'RECALL' }), K('eng', 'ENG', { na: true }), K('lp', '(', { s: 'Abs', a: 'X', ins: '(', sins: 'abs(', ains: 'X' }), K('rp', ')', { s: ',', a: 'Y', ins: ')', ains: 'Y', sna: true }), K('sd', 'S⇔D', { s: 'a b⁄c', a: 'Z', ains: 'Z', sna: true }), K('mp', 'M+', { s: 'M−', a: 'M', ains: 'M' })] },
+  { cls: 'r-5', keys: [K('7', '7', { s: 'CONST', sna: true, ins: '7', num: 1 }), K('8', '8', { s: 'CONV', ins: '8', num: 1, sna: true }), K('9', '9', { s: 'RESET', ins: '9', num: 1, sna: true }), K('del', 'DEL', { s: 'INS', a: 'UNDO', cls: 'blue' }), K('ac', 'AC', { s: 'OFF', cls: 'blue' })] },
+  { cls: 'r-5', keys: [K('4', '4', { ins: '4', num: 1 }), K('5', '5', { ins: '5', num: 1 }), K('6', '6', { ins: '6', num: 1 }), K('mul', '×', { s: 'nPr', a: 'GCD', ins: '×', sins: ' npr ', ains: ' gcd ' }), K('div', '÷', { s: 'nCr', a: 'LCM', ins: '÷', sins: ' ncr ', ains: ' lcm ' })] },
+  { cls: 'r-5', keys: [K('1', '1', { ins: '1', num: 1 }), K('2', '2', { ins: '2', num: 1 }), K('3', '3', { ins: '3', num: 1 }), K('add', '+', { s: 'Pol', a: 'Int', ins: '+', ains: 'int(', sna: true }), K('sub', '−', { s: 'Rec', a: 'Intg', ins: '−', ains: 'intg(', sna: true })] },
+  { cls: 'r-5', keys: [K('0', '0', { s: 'Rnd', ins: '0', num: 1, sna: true }), K('dot', '•', { s: 'Ran#', ins: '.', sins: 'RAN', num: 1 }), K('exp', '×10ˣ', { s: 'π', a: 'e', ins: '×10^', sins: 'π', ains: 'e' }), K('ans', 'Ans', { s: '%', a: 'PreAns', ins: 'Ans', sins: '%', ana: true }), K('eq', '=', { s: '≈', sna: true })] },
+];
+export const KEYS = [...LAYOUT.flatMap((r) => r.keys), K('up', '▲'), K('down', '▼'), K('left', '◀'), K('right', '▶')];
 
-export const newState = () => ({ expr: '', cur: 0, shift: false, alpha: false, pending: null, angle: 'deg', mem: { a: 0, b: 0, c: 0, d: 0, f: 0, m: 0, x: 0, y: 0 }, ans: 0, result: null, mode: 'edit', fracView: true, history: [] });
+export const newState = () => ({ expr: '', cur: 0, shift: false, alpha: false, pending: null, angle: 'deg', mem: { a: 0, b: 0, c: 0, d: 0, f: 0, m: 0, x: 0, y: 0, z: 0, q: 0 }, hidx: -1, ans: 0, result: null, mode: 'edit', fracView: true, history: [] });
 
+const toVar = (letter) => (letter === 'E' ? 'q' : letter.toLowerCase());
 const closeParens = (s) => s + ')'.repeat(Math.max(0, (s.match(/\(/g) ?? []).length - (s.match(/\)/g) ?? []).length));
 
 /** Phân số xấp xỉ bằng liên phân số; chỉ nhận khi đủ chính xác. */
@@ -38,11 +44,11 @@ export function evaluate(state) {
   const src = closeParens(state.expr);
   if (!src.trim()) return { ok: false, error: 'Syntax ERROR' };
   let v;
-  try { v = compile(parse(src.replace(/Ans/g, 'ans'), { vars: [...VARS, 'ans'] }), { angle: state.angle })({ ...state.mem, ans: state.ans }); }
+  try { v = compile(parse(src.replace(/Ans/g, 'ans').replace(/E/g, 'q'), { vars: [...VARS, 'ans'] }), { angle: state.angle })({ ...state.mem, ans: state.ans }); }
   catch (e) { return { ok: false, error: /chưa hoàn chỉnh|Thiếu|Thừa|Không mong đợi|nhập/.test(e.message) ? 'Syntax ERROR' : 'Syntax ERROR', detail: e.message }; }
   if (!Number.isFinite(v)) return { ok: false, error: 'Math ERROR' };
   v = +v.toPrecision(14);
-  const natural = !/[.]|sin|cos|tan|ln|log|sqrt|cbrt|π|pi|\^\(1/.test(src); // chỉ hiện phân số khi biểu thức thuần hữu tỉ
+  const natural = !/[.]|sin|cos|tan|ln|log|sqrt|cbrt|π|pi|\^\(1|%/.test(src); // chỉ hiện phân số khi biểu thức thuần hữu tỉ
   const frac = natural ? toFraction(v) : null;
   return { ok: true, value: v, frac };
 }
@@ -54,44 +60,54 @@ export function press(st, id) {
   const { shift, alpha } = st;
   const insert = (text) => {
     if (st.mode === 'result') { // gõ tiếp sau kết quả: toán tử dùng Ans, còn lại bắt đầu biểu thức mới
-      st.expr = /^[+−×÷^!%]|^ n[pc]r /.test(text) ? 'Ans' : ''; st.cur = st.expr.length; st.mode = 'edit'; st.result = null;
+      st.expr = /^[+−×÷^!%]|^ (n[pc]r|gcd|lcm) /.test(text) ? 'Ans' : ''; st.cur = st.expr.length; st.mode = 'edit'; st.result = null;
     }
-    st.expr = st.expr.slice(0, st.cur) + text + st.expr.slice(st.cur); st.cur += text.length;
+    st.hidx = -1; st.expr = st.expr.slice(0, st.cur) + text + st.expr.slice(st.cur); st.cur += text.length;
   };
   const clearMods = () => { st.shift = false; st.alpha = false; };
+  const toEdit = (atEnd) => { st.mode = 'edit'; st.result = null; st.cur = atEnd ? st.expr.length : 0; };
+  if (id === 'pad') return st;
   if (id === 'shift') { st.shift = !shift; st.alpha = false; return st; }
   if (id === 'alpha') { st.alpha = !alpha; st.shift = false; return st; }
-  if (st.pending) { // sau STO / RCL: phím có chữ cái chọn biến
-    const letter = key.a?.toLowerCase(); const p = st.pending; st.pending = null; clearMods();
-    if (letter && VARS.includes(letter)) { if (p === 'sto') st.mem[letter] = st.ans; else insert(letter.toUpperCase()); }
+  if (st.pending) { // sau STO / RECALL: phím có chữ cái (ALPHA) chọn biến
+    const p = st.pending; st.pending = null; clearMods();
+    const letter = key.ains && /^[A-Z]$/.test(key.ains) ? key.ains : null;
+    if (letter) { if (p === 'sto') st.mem[toVar(letter)] = st.ans; else insert(letter); }
     return st;
   }
-  if (id === 'ac') { st.expr = ''; st.cur = 0; st.result = null; st.mode = 'edit'; clearMods(); return st; }
-  if (id === 'mode') { st.angle = st.angle === 'deg' ? 'rad' : 'deg'; clearMods(); return st; }
-  if (id === 'left') { if (st.mode === 'result') { st.mode = 'edit'; st.result = null; st.cur = st.expr.length; } else st.cur = Math.max(0, st.cur - 1); clearMods(); return st; }
-  if (id === 'right') { if (st.mode === 'result') { st.mode = 'edit'; st.result = null; st.cur = 0; } else st.cur = Math.min(st.expr.length, st.cur + 1); clearMods(); return st; }
-  if (id === 'del') { if (st.mode === 'result') { st.mode = 'edit'; st.result = null; st.cur = st.expr.length; } const n = delLen(st.expr, st.cur); if (st.cur > 0) { st.expr = st.expr.slice(0, st.cur - n) + st.expr.slice(st.cur); st.cur -= n; } clearMods(); return st; }
-  if (id === 'sd') { if (alpha) { insert('Y'); } else if (st.mode === 'result' && st.result?.ok && st.result.frac) st.fracView = !st.fracView; clearMods(); return st; }
-  if (id === 'rcl') { st.pending = shift ? 'sto' : 'rcl'; clearMods(); return st; }
+  if (id === 'ac' || id === 'on') { st.expr = ''; st.cur = 0; st.result = null; st.mode = 'edit'; st.hidx = -1; clearMods(); return st; }
+  if (id === 'menu') { if (shift) st.angle = st.angle === 'deg' ? 'rad' : 'deg'; clearMods(); return st; } // SHIFT+MENU = SETUP: đổi DEG/RAD
+  if (id === 'left') { if (st.mode === 'result') toEdit(true); else st.cur = Math.max(0, st.cur - 1); clearMods(); return st; }
+  if (id === 'right') { if (st.mode === 'result') toEdit(false); else st.cur = Math.min(st.expr.length, st.cur + 1); clearMods(); return st; }
+  if (id === 'up' || id === 'down') { // duyệt lại các phép tính trước
+    const h = st.history; clearMods(); if (!h.length) return st;
+    st.hidx = id === 'up' ? Math.min(st.hidx + 1, h.length - 1) : st.hidx - 1;
+    if (st.hidx < 0) { st.hidx = -1; st.expr = ''; } else st.expr = h[st.hidx].expr;
+    st.cur = st.expr.length; st.mode = 'edit'; st.result = null; return st;
+  }
+  if (id === 'del') { if (st.mode === 'result') toEdit(true); const n = delLen(st.expr, st.cur); if (st.cur > 0) { st.expr = st.expr.slice(0, st.cur - n) + st.expr.slice(st.cur); st.cur -= n; } clearMods(); return st; }
+  if (id === 'sd' && !alpha) { if (st.mode === 'result' && st.result?.ok && st.result.frac) st.fracView = !st.fracView; clearMods(); return st; }
+  if (id === 'sto') { st.pending = shift ? 'rcl' : 'sto'; clearMods(); return st; }
   if (id === 'eq') {
     clearMods();
     if (st.mode === 'result') return st;
     const r = evaluate(st); st.result = r; st.mode = 'result'; st.fracView = true;
-    if (r.ok) { st.ans = r.value; st.history.unshift({ expr: st.expr, text: r.frac ? `${r.frac.n}/${r.frac.d}` : formatNumber(r.value) }); st.history.length = Math.min(st.history.length, 30); }
+    if (r.ok) { st.ans = r.value; st.hidx = -1; st.history.unshift({ expr: st.expr, text: r.frac ? `${r.frac.n}/${r.frac.d}` : formatNumber(r.value) }); st.history.length = Math.min(st.history.length, 30); }
     return st;
   }
   if (id === 'frac') { // mẫu phân số: (tử)÷(mẫu) và đặt con trỏ trong mẫu
-    const before = st.expr.slice(0, st.cur); const m = /(\d+\.?\d*|Ans|[A-Z])$/.exec(before);
     if (st.mode === 'result') { st.expr = 'Ans'; st.cur = 3; st.mode = 'edit'; st.result = null; }
-    const b2 = st.expr.slice(0, st.cur); const m2 = /(\d+\.?\d*|Ans|[A-Z])$/.exec(b2) ?? m;
-    const num = m2 ? m2[0] : ''; const start = st.cur - num.length;
+    const m = /(\d+\.?\d*|Ans|[A-Z])$/.exec(st.expr.slice(0, st.cur));
+    const num = m ? m[0] : ''; const start = st.cur - num.length;
     const ins = `(${num})÷()`; st.expr = st.expr.slice(0, start) + ins + st.expr.slice(st.cur); st.cur = start + (num ? ins.length - 1 : 1); clearMods(); return st;
   }
-  if (shift && (id === 'add' || id === 'sub')) { // M+ / M−: cộng/trừ kết quả hiện tại vào M
-    const r = st.mode === 'result' ? st.result : evaluate(st); if (r?.ok) st.mem.m += id === 'add' ? r.value : -r.value; clearMods(); return st;
+  if (id === 'mp') { // M+ (SHIFT: M−) cộng/trừ kết quả hiện tại vào M
+    const r = st.mode === 'result' ? st.result : evaluate(st); if (r?.ok) st.mem.m += shift ? -r.value : r.value; clearMods(); return st;
   }
   let text;
-  if (alpha) { if (key.a && VARS.includes(key.a.toLowerCase())) text = key.a; } else if (shift) text = key.sins ?? (key.s === 'Ans' ? 'Ans' : undefined); else text = key.ins;
+  if (alpha) text = key.ains; else if (shift) text = key.sins; else text = key.ins;
+  if (text === 'RAN') text = (Math.floor(Math.random() * 1000) / 1000).toFixed(3);
+  if (text === 'X' || /^[A-F]$/.test(text ?? '') || text === 'Y' || text === 'Z' || text === 'M') { /* biến: giữ chữ hoa */ }
   clearMods();
   if (text !== undefined) insert(text);
   return st;

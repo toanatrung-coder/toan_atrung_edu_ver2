@@ -4,7 +4,7 @@ import { makeFunction } from '../domain/board/mathExpr.js';
 import { extrema, variationTable, intersections, prepare } from '../domain/board/analysis.js';
 import { drawGraph } from '../domain/board/graphRender.js';
 import { formModal } from '../ui/components.js';
-import { KEYS, newState, press, formatNumber } from '../domain/board/calcEngine.js';
+import { LAYOUT, newState, press, formatNumber } from '../domain/board/calcEngine.js';
 
 const PALETTE = ['#1d4ed8', '#e5484d', '#0f7b4f', '#8e4ec6', '#ff7a00', '#111111'];
 const SYMBOLS = [['x', 'x'], ['^', '^'], ['√', 'sqrt('], ['π', 'pi'], ['|x|', 'abs('], ['(', '('], [')', ')'], ['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']];
@@ -191,13 +191,18 @@ export function geometryPanel(host, editor, setToolUi, toast) {
 
 // ---------------------------------------------------------------- Máy tính khoa học (kiểu fx-580VN X)
 export function calcPanel(host, editor, toast) {
-  const { el, body } = makePanel(host, 'calc', '🧮 Máy tính khoa học QT-580', { x: 420, y: 16, w: 318 });
+  const { el, body } = makePanel(host, 'calc', '🧮 QT-580 – Máy tính khoa học', { x: 420, y: 8, w: 330 });
   const st = newState();
   body.classList.add('calc-body');
-  body.innerHTML = `<canvas data-lcd width="580" height="190" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
-    <div class="bp-row"><button class="bp-b sm" data-snap>📷 Chụp LCD</button><button class="bp-b sm" data-hist>Lịch sử</button></div>
-    <div class="bp-out calc-hist" data-histbox hidden></div>
-    <div class="calc-keys">${KEYS.map((k) => `<div class="ck"><span class="ck-s">${k.s ?? ''}</span><span class="ck-a">${k.a ?? ''}</span><button data-k="${k.id}" class="${/^[0-9]$/.test(k.id) || k.id === 'dot' ? 'num' : /^(shift|alpha)$/.test(k.id) ? k.id : /^(ac|del)$/.test(k.id) ? 'dl' : k.id === 'eq' ? 'eq' : ''}">${esc(k.l)}</button></div>`).join('')}</div>`;
+  const keyHtml = (k) => {
+    if (k.id === 'pad') return `<div class="ck pad"><div class="dpad"><button data-k="up" aria-label="Lên">▲</button><button data-k="left" aria-label="Trái">◀</button><button data-k="right" aria-label="Phải">▶</button><button data-k="down" aria-label="Xuống">▼</button></div></div>`;
+    const cls = ['key', /^[0-9]$/.test(k.id) || k.id === 'dot' ? 'num' : '', k.id === 'shift' ? 'shift' : '', k.id === 'alpha' ? 'alpha' : '', k.cls ?? '', k.na ? 'na' : ''].join(' ');
+    return `<div class="ck" style="${k.span ? `grid-column: span ${k.span}` : ''}"><span class="ck-s">${esc(k.s ?? '')}</span><span class="ck-a">${esc(k.a ?? '')}</span><button data-k="${k.id}" class="${cls}"${k.na ? ' title="Chưa khả dụng"' : ''}>${esc(k.l)}</button></div>`;
+  };
+  body.innerHTML = `<div class="calc-case"><canvas data-lcd width="580" height="200" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
+    <div class="calc-keys">${LAYOUT.map((r) => `<div class="crow ${r.cls}">${r.keys.map(keyHtml).join('')}</div>`).join('')}</div></div>
+    <div class="bp-row"><button class="bp-b sm" data-snap>📷 Chụp LCD</button><button class="bp-b sm" data-hist>Lịch sử</button><span class="bp-hint calc-note">Phím mờ: chưa khả dụng</span></div>
+    <div class="bp-out calc-hist" data-histbox hidden></div>`;
   const $ = (q) => body.querySelector(q);
   const lcd = $('[data-lcd]');
   function draw() {
@@ -221,7 +226,6 @@ export function calcPanel(host, editor, toast) {
       } else { c.font = 'bold 46px Consolas, monospace'; c.fillText(formatNumber(r.value).replace('-', '−'), W - 14, 112); }
     }
     body.querySelectorAll('[data-k=shift]').forEach((b) => b.classList.toggle('on', st.shift)); body.querySelectorAll('[data-k=alpha]').forEach((b) => b.classList.toggle('on', st.alpha));
-    $('[data-k=mode]').textContent = st.angle === 'deg' ? 'DEG' : 'RAD';
   }
   draw();
   body.addEventListener('click', (e) => {
