@@ -5,7 +5,14 @@ const FUNCS = {
   asin: Math.asin, acos: Math.acos, atan: Math.atan, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
   ln: Math.log, log: Math.log10, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, exp: Math.exp,
   floor: Math.floor, ceil: Math.ceil, round: Math.round, sign: Math.sign,
+  fact: (v) => { if (!Number.isInteger(v) || v < 0 || v > 170) return NaN; let r = 1; for (let i = 2; i <= v; i++) r *= i; return r; }, pct: (v) => v / 100,
 };
+const fact = (v) => FUNCS.fact(v);
+const FUNCS2 = {
+  ncr: (n, r) => (Number.isInteger(n) && Number.isInteger(r) && r >= 0 && r <= n ? Math.round(fact(n) / (fact(r) * fact(n - r))) : NaN),
+  npr: (n, r) => (Number.isInteger(n) && Number.isInteger(r) && r >= 0 && r <= n ? Math.round(fact(n) / fact(n - r)) : NaN),
+};
+const MEM_VARS = ['a', 'b', 'c', 'd', 'f', 'm', 'y'];
 const ALIASES = { arcsin: 'asin', arccos: 'acos', arctan: 'atan', lg: 'log', tg: 'tan', cotan: 'cot' };
 const CONSTS = { pi: Math.PI, e: Math.E };
 const TRIG = new Set(['sin', 'cos', 'tan', 'cot']);
@@ -18,7 +25,7 @@ const normalize = (s) => String(s)
   .replace(/[×·∙]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/π/g, 'pi')
   .replace(/²/g, '^2').replace(/³/g, '^3').replace(/√/g, 'sqrt').replace(/\s+/g, ' ');
 
-const KNOWN = [...Object.keys(FUNCS), ...Object.keys(ALIASES), 'pi', 'e', 'x', 'ans'].sort((a, b) => b.length - a.length);
+const KNOWN = [...Object.keys(FUNCS), ...Object.keys(FUNCS2), ...Object.keys(ALIASES), 'pi', 'e', 'x', 'ans', ...MEM_VARS].sort((a, b) => b.length - a.length);
 function splitIdent(word, pos, vars) {
   const out = []; let rest = word.toLowerCase();
   while (rest) {
@@ -44,7 +51,7 @@ function tokenize(src) {
       toks.push({ t: 'num', v: Number(text), pos: i }); i += text.length; continue;
     }
     if (/[a-zA-Z]/.test(c)) { const m = /^[a-zA-Z]+/.exec(s.slice(i))[0]; toks.push(...splitIdent(m, i)); i += m.length; continue; }
-    if ('+-*/^(),|'.includes(c)) { toks.push({ t: c, pos: i }); i++; continue; }
+    if ('+-*/^(),|!%'.includes(c)) { toks.push({ t: c, pos: i }); i++; continue; }
     throw new ExprError(`Ký tự "${c}" không được hỗ trợ.`, i);
   }
   return toks;
@@ -55,7 +62,7 @@ export function parse(src, { vars = ['x'] } = {}) {
   const toks = tokenize(src); let k = 0;
   const peek = () => toks[k]; const next = () => toks[k++];
   const allowed = new Set(vars.map((v) => v.toLowerCase()));
-  const startsPrimary = (t) => t && (t.t === 'num' || t.t === 'id' || t.t === '(');
+  const startsPrimary = (t) => t && (t.t === 'num' || (t.t === 'id' && !(t.v in FUNCS2)) || t.t === '(');
   function expr() {
     let a = term();
     while (peek() && (peek().t === '+' || peek().t === '-')) { const op = next().t; a = { t: 'bin', op, a, b: term() }; }
@@ -65,7 +72,8 @@ export function parse(src, { vars = ['x'] } = {}) {
     let a = unary();
     for (;;) {
       const t = peek();
-      if (t && (t.t === '*' || t.t === '/')) { next(); a = { t: 'bin', op: t.t, a, b: unary() }; }
+      if (t && t.t === 'id' && t.v in FUNCS2) { next(); a = { t: 'fn', n: t.v, args: [a, unary()] }; }
+      else if (t && (t.t === '*' || t.t === '/')) { next(); a = { t: 'bin', op: t.t, a, b: unary() }; }
       else if (startsPrimary(t)) a = { t: 'bin', op: '*', a, b: unary() }; // nhân ngầm: 2x, 3(x+1), x sin(x)
       else return a;
     }
@@ -76,8 +84,13 @@ export function parse(src, { vars = ['x'] } = {}) {
     if (t && t.t === '+') { next(); return unary(); }
     return power();
   }
+  function postfix() {
+    let a = primary();
+    while (peek() && (peek().t === '!' || peek().t === '%')) a = { t: 'fn', n: next().t === '!' ? 'fact' : 'pct', args: [a] };
+    return a;
+  }
   function power() {
-    const base = primary();
+    const base = postfix();
     if (peek() && peek().t === '^') { next(); return { t: 'bin', op: '^', a: base, b: unary() }; }
     return base;
   }
@@ -130,6 +143,7 @@ export function compile(ast, { angle = 'rad' } = {}) {
         return (s) => realPow(a(s), b(s));
       }
       default: {
+        if (n.n in FUNCS2) { const f2 = FUNCS2[n.n], p = go(n.args[0]), q = go(n.args[1]); return (s) => f2(p(s), q(s)); }
         const f = FUNCS[n.n]; const a = go(n.args[0]);
         if (TRIG.has(n.n) && k !== 1) return (s) => f(a(s) * k);
         if (INV_TRIG.has(n.n) && k !== 1) return (s) => f(a(s)) / k;

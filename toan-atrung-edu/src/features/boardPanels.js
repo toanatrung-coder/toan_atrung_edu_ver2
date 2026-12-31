@@ -1,9 +1,10 @@
 // QT Digital Teaching Workspace – Giai đoạn 2: bảng Hàm số, Hình học (2D/3D/Vật lý/Dụng cụ) và Máy tính khoa học.
 import { SHAPES, SOLIDS } from '../domain/board/shapes.js';
-import { makeFunction, parse, compile } from '../domain/board/mathExpr.js';
+import { makeFunction } from '../domain/board/mathExpr.js';
 import { extrema, variationTable, intersections, prepare } from '../domain/board/analysis.js';
 import { drawGraph } from '../domain/board/graphRender.js';
 import { formModal } from '../ui/components.js';
+import { KEYS, newState, press, formatNumber } from '../domain/board/calcEngine.js';
 
 const PALETTE = ['#1d4ed8', '#e5484d', '#0f7b4f', '#8e4ec6', '#ff7a00', '#111111'];
 const SYMBOLS = [['x', 'x'], ['^', '^'], ['√', 'sqrt('], ['π', 'pi'], ['|x|', 'abs('], ['(', '('], [')', ')'], ['+', '+'], ['−', '-'], ['×', '*'], ['÷', '/']];
@@ -188,60 +189,46 @@ export function geometryPanel(host, editor, setToolUi, toast) {
   return { el, mark };
 }
 
-// ---------------------------------------------------------------- Máy tính khoa học
-const KEYS = [
-  ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['ln', 'ln('], ['log', 'log('],
-  ['√', 'sqrt('], ['x²', '^2'], ['xʸ', '^'], ['π', 'pi'], ['e', 'e'],
-  ['(', '('], [')', ')'], ['|x|', 'abs('], ['Ans', 'Ans'], ['⌫', 'BS'],
-  ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '/'], ['AC', 'AC'],
-  ['4', '4'], ['5', '5'], ['6', '6'], ['×', '*'], ['−', '-'],
-  ['1', '1'], ['2', '2'], ['3', '3'], ['+', '+'], ['=', '='],
-  ['0', '0'], ['.', '.'], ['asin', 'asin('], ['acos', 'acos('], ['atan', 'atan('],
-];
-/** Tính một biểu thức máy tính: trả về {ok,value} hoặc {ok:false,error}. Không dùng eval. */
-export function calcEval(src, { angle = 'deg', ans = 0 } = {}) {
-  try {
-    const s = src.replace(/Ans/g, `(${Number.isFinite(ans) ? ans : 0})`);
-    if (!s.trim()) return { ok: false, error: 'Chưa nhập biểu thức.' };
-    const v = compile(parse(s, { vars: [] }), { angle })({});
-    if (!Number.isFinite(v)) return { ok: false, error: Number.isNaN(v) ? 'Math ERROR' : 'Math ERROR (chia cho 0 hoặc quá lớn)' };
-    return { ok: true, value: v };
-  } catch (e) { return { ok: false, error: e.message || 'Syntax ERROR' }; }
-}
-export const calcFormat = (v) => { const r = +v.toPrecision(10); return Math.abs(r) >= 1e10 || (Math.abs(r) < 1e-9 && r !== 0) ? r.toExponential(6).replace(/\.?0+e/, 'e') : String(r); };
-
+// ---------------------------------------------------------------- Máy tính khoa học (kiểu fx-580VN X)
 export function calcPanel(host, editor, toast) {
-  const { el, body } = makePanel(host, 'calc', '🧮 Máy tính khoa học', { x: 420, y: 16, w: 300 });
-  let expr = ''; let result = ''; let ans = 0; let angle = 'deg'; const hist = [];
-  body.innerHTML = `<canvas data-lcd width="270" height="96" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
-    <div class="bp-row"><button class="bp-b sm" data-angle>DEG</button><button class="bp-b sm" data-snap>📷 Chụp LCD</button><button class="bp-b sm" data-hist>Lịch sử</button></div>
-    <div class="bp-keys">${KEYS.map(([l, k]) => `<button class="bp-b key${/\d|\./.test(l) ? ' num' : ''}" data-k="${esc(k)}">${esc(l)}</button>`).join('')}</div><div class="bp-out" data-histbox hidden></div>`;
-  const $ = (s) => body.querySelector(s);
+  const { el, body } = makePanel(host, 'calc', '🧮 Máy tính khoa học QT-580', { x: 420, y: 16, w: 318 });
+  const st = newState();
+  body.classList.add('calc-body');
+  body.innerHTML = `<canvas data-lcd width="580" height="190" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
+    <div class="bp-row"><button class="bp-b sm" data-snap>📷 Chụp LCD</button><button class="bp-b sm" data-hist>Lịch sử</button></div>
+    <div class="bp-out calc-hist" data-histbox hidden></div>
+    <div class="calc-keys">${KEYS.map((k) => `<div class="ck"><span class="ck-s">${k.s ?? ''}</span><span class="ck-a">${k.a ?? ''}</span><button data-k="${k.id}" class="${/^[0-9]$/.test(k.id) || k.id === 'dot' ? 'num' : /^(shift|alpha)$/.test(k.id) ? k.id : /^(ac|del)$/.test(k.id) ? 'dl' : k.id === 'eq' ? 'eq' : ''}">${esc(k.l)}</button></div>`).join('')}</div>`;
+  const $ = (q) => body.querySelector(q);
   const lcd = $('[data-lcd]');
   function draw() {
-    const c = lcd.getContext('2d'); c.fillStyle = '#c9d8b6'; c.fillRect(0, 0, lcd.width, lcd.height);
-    c.fillStyle = '#1b2a14'; c.font = '12px "Segoe UI", sans-serif'; c.textBaseline = 'top'; c.textAlign = 'left'; c.fillText(angle === 'deg' ? 'DEG' : 'RAD', 8, 6);
-    c.font = '20px Consolas, monospace'; const shown = expr.replace(/\*/g, '×').replace(/\//g, '÷');
-    const tail = shown.length > 20 ? '…' + shown.slice(-19) : shown; c.fillText(tail || '0', 8, 28);
-    c.textAlign = 'right'; c.font = 'bold 26px Consolas, monospace'; c.fillStyle = result.includes('ERROR') ? '#8a1c1c' : '#1b2a14'; c.fillText(result, lcd.width - 8, 60);
+    const c = lcd.getContext('2d'); const W = lcd.width, H = lcd.height;
+    c.fillStyle = '#d4dfc4'; c.fillRect(0, 0, W, H); c.fillStyle = '#1b2a14'; c.textBaseline = 'top';
+    c.font = 'bold 20px "Segoe UI", sans-serif'; c.textAlign = 'left';
+    const flags = [st.shift && 'S', st.alpha && 'A', st.pending && (st.pending === 'sto' ? 'STO' : 'RCL'), st.angle === 'deg' ? 'D' : 'R', st.mem.m !== 0 && 'M'].filter(Boolean);
+    c.fillText(flags.join('  '), 14, 8);
+    c.font = '38px Consolas, "Courier New", monospace';
+    const text = st.expr || ''; let show = text, off = 0;
+    const maxChars = 22; if (text.length > maxChars) { off = Math.max(0, Math.min(st.cur - maxChars + 2, text.length - maxChars)); show = text.slice(off, off + maxChars); }
+    c.fillText(show, 14, 44);
+    if (st.mode === 'edit') { const cw = c.measureText('0').width; const x = 14 + (st.cur - off) * cw; c.fillRect(x, 46, 3, 40); }
+    const r = st.result; c.textAlign = 'right';
+    if (r) {
+      if (!r.ok) { c.fillStyle = '#8a1c1c'; c.font = 'bold 40px Consolas, monospace'; c.fillText(r.error, W - 14, 118); }
+      else if (r.frac && st.fracView) {
+        const n = String(Math.abs(r.frac.n)), d = String(r.frac.d); c.font = 'bold 36px Consolas, monospace'; const w = Math.max(n.length, d.length) * c.measureText('0').width;
+        c.textAlign = 'center'; const cx = W - 14 - w / 2 - (r.frac.n < 0 ? 24 : 0); c.fillText(n, cx, 90); c.fillText(d, cx, 134); c.fillRect(cx - w / 2 - 4, 128, w + 8, 3);
+        if (r.frac.n < 0) { c.textAlign = 'right'; c.fillText('−', cx - w / 2 - 6, 112); }
+      } else { c.font = 'bold 46px Consolas, monospace'; c.fillText(formatNumber(r.value).replace('-', '−'), W - 14, 112); }
+    }
+    body.querySelectorAll('[data-k=shift]').forEach((b) => b.classList.toggle('on', st.shift)); body.querySelectorAll('[data-k=alpha]').forEach((b) => b.classList.toggle('on', st.alpha));
+    $('[data-k=mode]').textContent = st.angle === 'deg' ? 'DEG' : 'RAD';
   }
   draw();
-  const press = (k) => { if (k === 'AC') { expr = ''; result = ''; } else if (k === 'BS') expr = expr.replace(/(Ans|[a-z]+\(|.)$/i, ''); };
-  let lastWasEq = false;
   body.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.k !== undefined) {
-      if (lastWasEq && b.dataset.k !== '=' && b.dataset.k !== 'AC' && b.dataset.k !== 'BS') { if (/^[+\-*/^]/.test(b.dataset.k)) expr = 'Ans'; else expr = ''; result = ''; lastWasEq = false; }
-      if (b.dataset.k === '=' || b.dataset.k === 'AC' || b.dataset.k === 'BS') { if (b.dataset.k === '=') { const r = calcEval(expr, { angle, ans }); if (r.ok) { result = calcFormat(r.value); hist.unshift(`${expr} = ${result}`); hist.length = Math.min(hist.length, 20); ans = r.value; lastWasEq = true; } else { result = r.error.includes('ERROR') ? r.error : 'Syntax ERROR'; lastWasEq = false; } } else press(b.dataset.k); }
-      else expr += b.dataset.k;
-      draw(); return;
-    }
-    if (b.matches('[data-angle]')) { angle = angle === 'deg' ? 'rad' : 'deg'; b.textContent = angle === 'deg' ? 'DEG' : 'RAD'; draw(); }
-    else if (b.matches('[data-hist]')) { const h = $('[data-histbox]'); h.hidden = !h.hidden; h.textContent = hist.length ? hist.join('\n') : 'Chưa có phép tính nào.'; }
-    else if (b.matches('[data-snap]')) {
-      draw(); const src = lcd.toDataURL('image/png');
-      editor.insertImage(src, lcd.width * 2, lcd.height * 2); toast('Đã chụp màn hình máy tính vào bảng.');
-    }
+    if (b.dataset.k) { press(st, b.dataset.k); draw(); }
+    else if (b.matches('[data-hist]')) { const h = $('[data-histbox]'); h.hidden = !h.hidden; h.textContent = st.history.length ? st.history.map((q) => `${q.expr} = ${q.text}`).join('\n') : 'Chưa có phép tính nào.'; }
+    else if (b.matches('[data-snap]')) { draw(); editor.insertImage(lcd.toDataURL('image/png'), lcd.width, lcd.height); toast('Đã chụp màn hình máy tính vào bảng.'); }
   });
-  return { el };
+  return { el, state: st };
 }
