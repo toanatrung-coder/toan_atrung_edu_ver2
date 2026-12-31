@@ -35,6 +35,6 @@ Trạng thái: NOT STARTED · IN PROGRESS · IMPLEMENTED · TESTING · VERIFIED 
 | GM-004 | Vectơ lực có nhãn | VERIFIED | e2e29 |
 | GM-005/006/007 | Thước, thước đo độ 180°, compa | VERIFIED | Thước bắt nét thẳng sát mép (sai số 0), đo góc có unit test, compa có bán kính tối thiểu. Chưa thử bút cảm ứng thật |
 | MT-001..010 | Biểu thức (parser whitelist, không eval), nút ký hiệu, mẫu hàm, miền Oxy + đặt lại, lưới/số trục, nhiều đồ thị, giao điểm, cực trị, bảng biến thiên, chèn đồ thị/bảng, màu từng hàm | VERIFIED* | *Giao điểm/cực trị tính số khi đạo hàm không rút gọn được (đánh dấu ≈). Bảng biến thiên tự động từ chối hàm tuần hoàn/miền rời nhau và báo lý do |
-| CL-001..003 | Máy tính khoa học, DEG/RAD, Ans, lịch sử, Chụp LCD | VERIFIED | Tính bằng cùng parser whitelist. Chụp LCD chỉ lấy màn hình máy tính |
+| CL-001..003 | Máy tính khoa học kiểu fx-580VN X (SHIFT/ALPHA, a/b, S⇔D, STO/RCL, nPr/nCr, x!, %, Ans, DEG/RAD, lịch sử, Chụp LCD) | VERIFIED* | Cùng parser whitelist. *Bố cục tham khảo, thiết kế riêng, không logo hãng. Chưa có: căn thức dạng √, ma trận/phương trình/bảng, tích phân |
 | Công thức KaTeX trên bảng | (không thuộc danh mục MT của SRS) | DEFERRED | Cần chuyển TeX → canvas; để Phase sau |
 | DC, TL, SY-002 | Tài liệu, tiện ích, cài đặt ứng dụng | NOT STARTED | Phase 3 |

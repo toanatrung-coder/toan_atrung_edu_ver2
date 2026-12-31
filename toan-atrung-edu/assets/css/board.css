@@ -64,3 +64,16 @@ body.board-open { overflow: hidden; }
 .bp-lcd { width: 100%; border-radius: 8px; border: 2px solid #5b6a4a; }
 .bp-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; } .bp-b.key { padding: 8px 0; text-align: center; } .bp-b.key.num { background: #fff; font-weight: 700; }
 @media (max-width: 700px) { .bp { width: calc(100% - 24px) !important; left: 12px !important; } }
+
+/* Máy tính khoa học QT-580 (bố cục phím kiểu fx-580VN X, thiết kế riêng) */
+.calc-body { background: #2b3040; border-radius: 0 0 11px 11px; }
+.calc-body .bp-b { background: #4a5168; color: #fff; border-color: #5d6580; }
+.calc-keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px 6px; }
+.ck { display: flex; flex-direction: column; align-items: stretch; position: relative; padding-top: 12px; }
+.ck-s, .ck-a { position: absolute; top: 0; font-size: 10px; line-height: 12px; }
+.ck-s { left: 2px; color: #f5b81c; } .ck-a { right: 2px; color: #ff8a8a; }
+.ck button { border: 0; border-radius: 7px; padding: 8px 0; font: 600 13px "Segoe UI", sans-serif; background: #556079; color: #fff; cursor: pointer; box-shadow: 0 2px 0 #1b2030; }
+.ck button:active { transform: translateY(1px); box-shadow: none; }
+.ck button.num { background: #f1f3f8; color: #172033; font-size: 15px; } .ck button.dl { background: #c2412d; } .ck button.eq { background: #1d4ed8; }
+.ck button.shift { background: #f5b81c; color: #0c2252; } .ck button.alpha { background: #e5484d; } .ck button.on { outline: 3px solid #fff; }
+.calc-body .bp-b:hover:not(:disabled) { background: #5d6580; color: #fff; }
