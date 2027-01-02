@@ -40,3 +40,39 @@ test('Máy tính: GCD, LCM, Int, Intg, %, lịch sử ▲', () => {
   assert.equal(val(run(['5', '0', 'shift', 'ans', 'eq'])), 0.5);
   const s = run(['1', 'add', '1', 'eq', 'ac', 'up']); assert.equal(s.expr, '1+1');
 });
+
+test('Máy tính: CALC, SOLVE, căn, ∫, d/dx', () => {
+  const o = (s) => (s.result?.ok ? s.result : null);
+  // CALC: A×X+1 với A=2, X=3 → 7
+  let s = run(['alpha', 'neg', 'mul', 'xv', 'add', '1', 'calc']); assert.equal(s.screen, 'form');
+  s = run(['ac'].slice(0, 0), s); // giữ nguyên
+  for (const k of ['ac']) void k;
+  s = newState(); run(['alpha', 'neg', 'mul', 'xv', 'add', '1', 'calc', 'ac'], s); assert.equal(s.screen, 'calc'); assert.equal(s.expr, 'A×X+1');
+  run(['calc', '2', 'eq', '3', 'eq'], s); assert.equal(s.result.value, 7);
+  // SOLVE: X² − 2 = 0 bắt đầu từ 1
+  s = newState(); run(['xv', 'sq', 'sub', '2', 'alpha', 'calc', '0', 'shift', 'calc', '1', 'eq'], s);
+  assert.equal(s.screen, 'lines'); assert.match(s.lines.rows[0], /X = 1\.41421356/);
+  // căn
+  s = run(['sqrt', '1', '2', 'eq']); assert.deepEqual(s.result.rad, { n: 2, b: 3, d: 1 });
+  s = run(['sqrt', '1', '8', 'div', '4', 'eq'].filter(Boolean)); assert.ok(s.result.rad || s.result.frac);
+  // tích phân ∫(X², 0, 3) = 9 ; d/dx(X³, 2) = 12
+  s = run(['integ', 'xv', 'sq', 'shift', 'rp', '0', 'shift', 'rp', '3', 'eq']); assert.ok(Math.abs(s.result.value - 9) < 1e-9);
+  s = run(['shift', 'integ', 'xv', 'shift', 'sq', 'shift', 'rp', '2', 'eq']); assert.ok(Math.abs(s.result.value - 12) < 1e-6);
+});
+
+test('Máy tính: MENU phương trình, hệ, thống kê, bảng', () => {
+  const rows = (s) => s.lines.rows.join('|');
+  // x² − 5x + 6 = 0
+  let s = run(['menu', '2', '3', '1', 'eq', '5', 'neg'].slice(0, 5)); // vào form a
+  s = run(['neg', '5', 'eq', '6', 'eq'], s); assert.match(rows(s), /x₁ = 3.*x₂ = 2/);
+  // hệ x + y = 3, x − y = 1
+  s = run(['menu', '2', '1', '1', 'eq', '1', 'eq', '3', 'eq', '1', 'eq', 'neg', '1', 'eq', '1', 'eq']); assert.match(rows(s), /x = 2.*y = 1/);
+  // vô nghiệm
+  s = run(['menu', '2', '1', '1', 'eq', '1', 'eq', '1', 'eq', '1', 'eq', '1', 'eq', '2', 'eq']); assert.match(rows(s), /Math ERROR/);
+  // bậc 2 vô nghiệm thực
+  s = run(['menu', '2', '3', '1', 'eq', '0', 'eq', '1', 'eq']); assert.match(rows(s), /x₁ = i/);
+  // thống kê 1,2,3,4,5 ⇒ x̄=3
+  s = run(['menu', '3', '1', 'shift', 'rp', '2', 'shift', 'rp', '3', 'shift', 'rp', '4', 'shift', 'rp', '5', 'eq']); assert.match(rows(s), /n = 5/); assert.match(rows(s), /x̄ = 3/);
+  // bậc 3: x³ − 6x² + 11x − 6
+  s = run(['menu', '2', '4', '1', 'eq', 'neg', '6', 'eq', '1', '1', 'eq', 'neg', '6', 'eq']); assert.match(rows(s), /1.*2.*3/);
+});

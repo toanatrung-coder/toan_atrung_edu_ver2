@@ -85,3 +85,4 @@ body.board-open { overflow: hidden; }
 .dpad { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: #7d807d; border-radius: 24px; padding: 4px; }
 .dpad button { border: 0; background: #2c302d; color: #fff; border-radius: 12px; padding: 4px 0; cursor: pointer; font-size: 11px; }
 .calc-note { margin-left: auto; font-size: 11px; } .calc-hist { max-height: 120px; overflow: auto; }
+.calc-brand { text-align: center; color: #fff; font: 800 13px 'Segoe UI', sans-serif; letter-spacing: 2px; margin-bottom: 8px; } .calc-brand span { color: #f5b81c; letter-spacing: 3px; }

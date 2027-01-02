@@ -153,3 +153,6 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 - Nút **ƒ Hàm số**, **△ Hình học**, **🧮 Máy tính** trên thanh công cụ bảng viết (bảng nổi, kéo được).
 - Đồ thị nhiều hàm, giao điểm, cực trị, bảng biến thiên; hình 2D/3D, vectơ lực, thước, thước đo độ, compa; máy tính khoa học và "Chụp LCD".
 - **Không đổi cơ sở dữ liệu → KHÔNG cần chạy lại schema.sql.** Chỉ tải nội dung thư mục lên (không ghi đè `config.js`), rồi Ctrl+F5.
+
+### v6.3 – bổ sung QUANG TRUNG CALCULATOR
+CALC, SOLVE, ∫, d/dx, kết quả dạng căn, MENU (phương trình, hệ, thống kê, bảng giá trị). Không đổi CSDL.
