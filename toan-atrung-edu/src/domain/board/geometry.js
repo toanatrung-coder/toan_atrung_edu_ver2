@@ -43,6 +43,7 @@ export function hitItem(it, x, y, tol) {
 
 /** Đối tượng trên cùng tại điểm (duyệt từ cuối mảng = vẽ sau cùng). */
 export function hitTest(items, x, y, tol) {
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].type === 'curtain' && items[i].closed && hitItem(items[i], x, y, tol)) return items[i]; // rèm đóng nằm trên cùng
   for (let i = items.length - 1; i >= 0; i--) if (hitItem(items[i], x, y, tol)) return items[i];
   return null;
 }

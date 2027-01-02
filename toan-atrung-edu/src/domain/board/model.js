@@ -14,7 +14,7 @@ export const SUBJECTS = [
   { id: 'robot', name: 'QT Robot' }, { id: 'coding', name: 'QT Coding' },
 ];
 const PAPER_IDS = new Set(PAPERS.map((p) => p.id));
-const ITEM_TYPES = new Set(['stroke', 'image', 'text', 'shape', 'graph', 'vartable']);
+const ITEM_TYPES = new Set(['curtain', 'stroke', 'image', 'text', 'shape', 'graph', 'vartable']);
 const SHAPE_KINDS = new Set(['line', 'arrow', 'vector', 'rect', 'circle', 'triangle', 'rtriangle', 'axes', 'solid']);
 const SOLID_IDS = new Set(['cuboid', 'cube', 'prism3', 'pyramid3', 'pyramid4']);
 const str = (v, max) => String(v ?? '').slice(0, max);
@@ -58,7 +58,13 @@ function cleanItem(it) {
     return { id: it.id, type: 'vartable', x: it.x, y: it.y, w: it.w, h: it.h, expr: str(it.expr, 200), a: it.a ?? null, b: it.b ?? null, color: color(it.color, '#1d4ed8'),
       model: { cols: m.cols.map((c) => ({ x: str(c.x, 20), yl: str(c.yl, 20), yr: str(c.yr, 20), kind: str(c.kind, 10), note: str(c.note, 30) })), dirs: m.dirs.map((d) => (d === 'up' || d === 'down' ? d : 'flat')), signs: (m.signs ?? []).map((q) => str(q, 1)), derivative: str(m.derivative, 200), description: str(m.description, 600) } };
   }
-  if (it.type === 'image') return typeof it.src === 'string' && it.src.startsWith('data:image/') ? { id: it.id, type: 'image', x: it.x, y: it.y, w: it.w, h: it.h, src: it.src } : null;
+  if (it.type === 'image') {
+    if (typeof it.src !== 'string' || !/^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/.test(it.src)) return null;
+    const out = { id: it.id, type: 'image', x: it.x, y: it.y, w: it.w, h: it.h, src: it.src };
+    if (typeof it.tex === 'string' && it.tex.length <= 2000) { out.tex = it.tex; out.texColor = color(it.texColor, '#111111'); out.texSize = finite(it.texSize) ? it.texSize : 40; } // công thức (TL-001)
+    return out;
+  }
+  if (it.type === 'curtain') return { id: it.id, type: 'curtain', x: it.x, y: it.y, w: it.w, h: it.h, closed: it.closed !== false, label: str(it.label ?? '', 60) };
   if (it.type !== 'text') return null;
   return { id: it.id, type: 'text', x: it.x, y: it.y, w: it.w, h: it.h, text: String(it.text ?? ''), size: finite(it.size) ? it.size : 28, color: String(it.color ?? '#111111') };
 }

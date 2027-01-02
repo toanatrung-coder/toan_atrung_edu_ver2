@@ -13,7 +13,7 @@ const DEF_DOM = { xmin: -6, xmax: 6, ymin: -4, ymax: 4 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** Tạo bảng nổi kéo được. Trả về {el, body, close}. */
-function makePanel(host, id, title, { x = 16, y = 16, w = 340 } = {}) {
+export function makePanel(host, id, title, { x = 16, y = 16, w = 340 } = {}) {
   const el = document.createElement('section');
   el.className = 'bp'; el.dataset.panel = id; el.style.cssText = `left:${x}px;top:${y}px;width:${w}px`;
   el.innerHTML = `<header class="bp-head"><b>${title}</b><button class="bp-x" aria-label="Đóng" title="Đóng">✕</button></header><div class="bp-body"></div>`;

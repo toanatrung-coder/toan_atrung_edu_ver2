@@ -138,6 +138,15 @@ function drawShape(ctx, it) {
 
 export function drawItem(ctx, it, onImageLoad) {
   if (it.type === 'stroke') return drawStroke(ctx, it);
+  if (it.type === 'curtain') {
+    ctx.save();
+    if (it.closed) {
+      ctx.fillStyle = '#0c2252'; ctx.fillRect(it.x, it.y, it.w, it.h); ctx.strokeStyle = '#f5b81c'; ctx.lineWidth = 3; ctx.strokeRect(it.x, it.y, it.w, it.h);
+      ctx.fillStyle = '#f5b81c'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const fs = Math.max(14, Math.min(38, it.h / 3, it.w / 12)); ctx.font = `bold ${fs}px "Segoe UI", sans-serif`;
+      ctx.fillText(it.label || 'Đáp án', it.x + it.w / 2, it.y + it.h / 2 - fs * 0.6); ctx.font = `${fs * 0.6}px "Segoe UI", sans-serif`; ctx.fillStyle = '#ffffffcc'; ctx.fillText('bấm đúp để mở', it.x + it.w / 2, it.y + it.h / 2 + fs * 0.7);
+    } else { ctx.setLineDash([10, 8]); ctx.strokeStyle = '#1d4ed8aa'; ctx.lineWidth = 2; ctx.strokeRect(it.x, it.y, it.w, it.h); }
+    ctx.restore(); return undefined;
+  }
   if (it.type === 'image') { const img = imageFor(it.src, onImageLoad); if (img) ctx.drawImage(img, it.x, it.y, it.w, it.h); else { ctx.strokeStyle = '#999'; ctx.strokeRect(it.x, it.y, it.w, it.h); } return undefined; }
   if (it.type === 'shape') return drawShape(ctx, it);
   if (it.type === 'graph') return drawGraph(ctx, it);
@@ -150,8 +159,9 @@ export function drawItem(ctx, it, onImageLoad) {
 /** Vẽ toàn bộ trang (không gồm khung chọn / laser) trong hệ tọa độ logic hiện tại của ctx. */
 export function drawPage(ctx, page, visible, onImageLoad, extra = []) {
   drawPaper(ctx, page, visible);
-  for (const it of page.items) drawItem(ctx, it, onImageLoad);
+  for (const it of page.items) if (it.type !== 'curtain') drawItem(ctx, it, onImageLoad);
   for (const it of extra) drawItem(ctx, it, onImageLoad);
+  for (const it of page.items) if (it.type === 'curtain') drawItem(ctx, it, onImageLoad); // rèm luôn nằm trên cùng (TL-002)
 }
 
 /** Xuất trang ra canvas mới: vùng = khung trang ∪ nội dung. `scale` = số pixel mỗi đơn vị logic. */

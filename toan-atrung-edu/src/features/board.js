@@ -5,6 +5,9 @@ import { me, canEdit } from '../data/session.js';
 import { formatDate } from '../domain/format.js';
 import * as M from '../domain/board/model.js';
 import { mathPanel, geometryPanel, calcPanel } from './boardPanels.js';
+import { docPanel } from './boardDocs.js';
+import { formulaModal, timerPanel, webPanel, recordPanel, settingsModal } from './boardTools.js';
+import { loadSettings } from '../domain/board/utilities.js';
 import { BoardEditor } from '../ui/board/editor.js';
 import { bindActions, confirmDialog, download, empty, formModal, openModal, options, toast } from '../ui/components.js';
 
@@ -128,6 +131,12 @@ export async function boardEditorPage(view, { params, onCleanup }) {
         <span class="board-group"><button class="board-btn" data-act="zoomOut" title="Thu nhỏ" aria-label="Thu nhỏ">−</button><button class="board-btn" data-act="zoomReset" title="Về 100%"><span data-zoom>100%</span></button><button class="board-btn" data-act="zoomIn" title="Phóng to" aria-label="Phóng to">+</button></span>
         <span class="board-group" aria-label="Toán học">
           <button class="board-btn" data-panel="math" title="Hàm số và đồ thị">ƒ Hàm số</button><button class="board-btn" data-panel="geo" title="Hình học 2D/3D, dụng cụ">△ Hình học</button><button class="board-btn" data-panel="calc" title="Máy tính khoa học">🧮 Máy tính</button></span>
+        <span class="board-group" aria-label="Tài liệu và tiện ích">
+          <button class="board-btn" data-panel="docs" title="Mở PDF / Word / TXT / ảnh, cắt câu hỏi">📄 Tài liệu</button><button class="board-btn" data-act="formula" title="Chèn công thức toán (TeX). Nhấp đúp vào công thức để sửa">∑ Công thức</button>
+          <button class="board-btn" data-act="curtain" title="Thêm rèm che đáp án (nhấp đúp vào rèm để mở/đóng)">▦ Thêm rèm</button><button class="board-btn" data-act="curtainAll" title="Mở/đóng tất cả rèm trên trang">👁 Mở/đóng rèm</button>
+          <button class="board-btn" data-panel="timer" title="Đồng hồ đếm ngược">⏱ Đồng hồ</button><button class="board-btn" data-panel="web" title="Nhúng website (Desmos, GeoGebra…)">🌐 Web</button>
+          <button class="board-btn" data-panel="rec" title="Ghi hình bài giảng">⏺ Ghi hình</button><span class="rec-badge" data-recbadge role="status" title="Đang ghi hình"><i></i><span></span></span>
+          <button class="board-btn" data-act="settings" title="Cài đặt và thông tin">⚙ Cài đặt</button></span>
         <label class="board-group">Giấy <select data-paper aria-label="Mẫu giấy">${options(M.PAPERS.map((p) => [p.id, p.name]), 'grid')}</select></label>
         <label class="board-group"><input type="checkbox" data-title> Khung tiêu đề</label>
         <span class="spacer"></span><span class="muted board-hint" data-hint></span>
@@ -195,10 +204,16 @@ export async function boardEditorPage(view, { params, onCleanup }) {
 
   editor = new BoardEditor({ stage, project, onChange: sync });
   const openPanel = (id) => {
-    if (!panels[id]) { panels[id] = id === 'math' ? mathPanel(stage, editor, toast) : id === 'geo' ? geometryPanel(stage, editor, sync, toast) : calcPanel(stage, editor, toast); panels[id].el.addEventListener('bp-close', sync); }
+    if (!panels[id]) {
+      const make = { math: () => mathPanel(stage, editor, toast), geo: () => geometryPanel(stage, editor, sync, toast), calc: () => calcPanel(stage, editor, toast), docs: () => docPanel(stage, editor, toast), timer: () => timerPanel(stage, toast), web: () => webPanel(stage), rec: () => recordPanel(stage, editor, toast, $('[data-recbadge]')) };
+      try { panels[id] = make[id](); } catch (err) { toast(`Không mở được bảng này: ${err.message}`, 'error'); return; } // lỗi một module không làm sập bảng viết (NFR-009)
+      panels[id].el.addEventListener('bp-close', sync);
+    }
     else panels[id].el.hidden = !panels[id].el.hidden;
     sync();
   };
+  const settings = loadSettings(); editor.color = settings.color; editor.width = settings.width; editor.defaultPaper = settings.paper; let warnUnload = settings.warnUnload;
+  editor.onEditFormula = (it) => { if (editable) formulaModal(editor, toast, it); };
   editor.setTool('pen'); if (restored) editor.touch(); sync();
   if (!editable) toast('Bạn chỉ có quyền xem bài giảng này.');
 
@@ -236,6 +251,10 @@ export async function boardEditorPage(view, { params, onCleanup }) {
   }
 
   const actions = {
+    formula: () => { if (!editable) return toast('Bạn chỉ có quyền xem.', 'error'); formulaModal(editor, toast, null); },
+    curtain: () => { if (!editable) return toast('Bạn chỉ có quyền xem.', 'error'); editor.insertCurtain(); toast('Đã thêm rèm. Kéo để di chuyển/đổi cỡ, nhấp đúp để mở/đóng.'); },
+    curtainAll: () => { const cs = editor.page.items.filter((i) => i.type === 'curtain'); if (!cs.length) return toast('Trang này chưa có rèm nào.'); editor.setAllCurtains(cs.some((c) => c.closed) ? false : true); },
+    settings: () => settingsModal(editor, (v) => { editor.color = v.color; editor.width = v.width; editor.defaultPaper = v.paper; warnUnload = v.warnUnload; sync(); toast('Đã lưu cài đặt.'); }),
     save, undo: () => editor.undo(), redo: () => editor.redo(), addPage: () => editor.addPage(), dupPage: () => editor.duplicatePage(),
     delPage: async () => { if (await confirmDialog(`Xóa trang ${editor.pageIndex + 1}?`)) editor.deletePage(); },
     pageUp: () => editor.movePage(editor.pageId, editor.pageIndex - 1), pageDown: () => editor.movePage(editor.pageId, editor.pageIndex + 1),
@@ -309,7 +328,7 @@ export async function boardEditorPage(view, { params, onCleanup }) {
     const a = e.target.closest?.('a[href^="#/"]'); if (!a || !editor.dirty || !editable) return;
     e.preventDefault(); e.stopPropagation(); exit(a.getAttribute('href'));
   };
-  const onUnload = (e) => { if (editor.dirty && editable) { writeDraft(); e.preventDefault(); e.returnValue = ''; } };
+  const onUnload = (e) => { if (editor.dirty && editable) { writeDraft(); if (warnUnload) { e.preventDefault(); e.returnValue = ''; } } };
   const onContext = (e) => e.preventDefault();
   document.addEventListener('keydown', onKey); document.addEventListener('paste', onPaste);
   document.addEventListener('click', onLinkClick, true); window.addEventListener('beforeunload', onUnload);
@@ -320,7 +339,7 @@ export async function boardEditorPage(view, { params, onCleanup }) {
     if (editor.dirty && editable) writeDraft(); // rời trang bằng cách khác: giữ bản nháp để khôi phục
     document.removeEventListener('keydown', onKey); document.removeEventListener('paste', onPaste);
     document.removeEventListener('click', onLinkClick, true); window.removeEventListener('beforeunload', onUnload);
-    clearTimeout(draftTimer); editor.destroy(); root.remove(); document.body.classList.remove('board-open');
+    clearTimeout(draftTimer); Object.values(panels).forEach((p) => { try { p.dispose?.(); } catch { /* bỏ qua */ } }); editor.destroy(); root.remove(); document.body.classList.remove('board-open');
     if (document.fullscreenElement) document.exitFullscreen();
   });
   window.__board = editor; // phục vụ kiểm thử

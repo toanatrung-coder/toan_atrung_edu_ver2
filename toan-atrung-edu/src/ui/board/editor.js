@@ -40,6 +40,7 @@ export class BoardEditor {
     this.canvas.addEventListener('pointercancel', this.onPointerUp);
     this.canvas.addEventListener('pointerleave', () => { this.hover = null; this.hoverLogical = null; this.laserPos = null; this.invalidate(); });
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    this.canvas.addEventListener('dblclick', (e) => { const [sx, sy] = this.local(e); const it = this.itemAtScreen(sx, sy); if (!it) return; if (it.type === 'curtain') this.toggleCurtain(it.id); else if (it.type === 'image' && it.tex) this.onEditFormula?.(it); });
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(stage);
     this.resize(true);
   }
@@ -90,7 +91,7 @@ export class BoardEditor {
   // ---- trang ----
   selectPage(id) { if (this.pages.some((p) => p.id === id)) { this.pageId = id; this.selection.clear(); this.onChange(); this.invalidate(); } }
   gotoPage(delta) { const i = Math.max(0, Math.min(this.pages.length - 1, this.pageIndex + delta)); this.selectPage(this.pages[i].id); }
-  addPage() { const r = M.addPage(this.pages, this.page.paper, this.page.titleVisible); this.commit(r.pages); this.selectPage(r.page.id); }
+  addPage() { const r = M.addPage(this.pages, this.defaultPaper && this.defaultPaper !== 'inherit' ? this.defaultPaper : this.page.paper, this.page.titleVisible); this.commit(r.pages); this.selectPage(r.page.id); }
   duplicatePage(id = this.pageId) { const r = M.duplicatePage(this.pages, id); this.commit(r.pages); this.selectPage(r.page.id); }
   deletePage(id = this.pageId) {
     const idx = this.pages.findIndex((p) => p.id === id);
@@ -133,6 +134,37 @@ export class BoardEditor {
     const item = { id: M.uid(), type: 'image', x: cx - (w * k) / 2, y: cy - (h * k) / 2, w: w * k, h: h * k, src };
     this.addItems([item]); this.setTool('select'); this.selection = new Set([item.id]); this.invalidate();
   }
+  /** DC-004: thêm các trang mới (không ghi đè trang hiện có), mỗi trang một ảnh vừa khung. Trả về số trang đã thêm. */
+  importImagePages(images, paper = 'blank') {
+    let pages = this.pages; let first = null;
+    for (const im of images) {
+      const r = M.addPage(pages, paper, false); const k = Math.min(1, 1500 / im.w, 940 / im.h); const w = im.w * k, h = im.h * k;
+      const item = { id: M.uid(), type: 'image', x: (M.PAGE_W - w) / 2, y: (M.PAGE_H - h) / 2, w, h, src: im.src };
+      pages = M.addItems(r.pages, r.page.id, [item]); first ??= r.page.id;
+    }
+    if (first) { this.commit(pages); this.selectPage(first); }
+    return images.length;
+  }
+  /** DC-003: ảnh câu hỏi + khung trống để giải (điều chỉnh được bằng 4 nút kéo ở góc). */
+  insertQuestion(im, blankH = 420) {
+    const [cx, cy] = this.centerOfView(); const k = Math.min(1, 1100 / im.w, 500 / im.h); const w = im.w * k, h = im.h * k;
+    const x = cx - w / 2, y = Math.max(20, cy - (h + blankH) / 2);
+    const q = { id: M.uid(), type: 'image', x, y, w, h, src: im.src };
+    const frame = { id: M.uid(), type: 'shape', kind: 'rect', x, y: y + h + 24, w, h: blankH, color: '#9aa7c7', width: 2, flipX: false, flipY: false, label: '' };
+    this.addItems([q, frame]); this.setTool('select'); this.selection = new Set([q.id, frame.id]); this.invalidate(); this.onChange();
+  }
+  /** TL-001: công thức đã render (ảnh SVG) — thêm mới, hoặc thay thế công thức đang sửa (giữ vị trí, đổi cỡ theo chiều rộng cũ nếu có). */
+  insertFormula(im, meta, replaceId = null) {
+    const fields = { type: 'image', src: im.src, w: im.w, h: im.h, tex: meta.tex, texColor: meta.color, texSize: meta.size };
+    if (replaceId) { const old = this.page.items.find((i) => i.id === replaceId); if (old) { this.replaceItem(replaceId, { ...fields, x: old.x, y: old.y }); return; } }
+    this.place(fields);
+  }
+  /** TL-002 */
+  insertCurtain(label = 'Đáp án') { const [cx, cy] = this.centerOfView(); const it = { id: M.uid(), type: 'curtain', x: cx - 250, y: cy - 90, w: 500, h: 180, closed: true, label }; this.addItems([it]); this.setTool('select'); this.selection = new Set([it.id]); this.invalidate(); this.onChange(); return it; }
+  toggleCurtain(id) { const it = this.page.items.find((i) => i.id === id && i.type === 'curtain'); if (it) this.replaceItem(id, { ...it, closed: !it.closed }); return !!it; }
+  setAllCurtains(closed) { const items = this.page.items.map((i) => (i.type === 'curtain' ? { ...i, closed } : i)); if (items.some((i, n) => i !== this.page.items[n])) this.commit(M.replaceItems(this.pages, this.pageId, items)); }
+  /** Đối tượng trên cùng tại điểm màn hình (dùng cho nhấp đúp). */
+  itemAtScreen(sx, sy) { const [x, y] = this.toLogical(sx, sy); return hitTest(this.page.items, x, y, 6 / this.view.s); }
   /** Đặt đối tượng vào giữa vùng đang nhìn và chọn nó. */
   place(item) {
     const [cx, cy] = this.centerOfView(); const it = { ...item, id: M.uid(), x: cx - item.w / 2, y: cy - item.h / 2 };
