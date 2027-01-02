@@ -36,5 +36,15 @@ Trạng thái: NOT STARTED · IN PROGRESS · IMPLEMENTED · TESTING · VERIFIED 
 | GM-005/006/007 | Thước, thước đo độ 180°, compa | VERIFIED | Thước bắt nét thẳng sát mép (sai số 0), đo góc có unit test, compa có bán kính tối thiểu. Chưa thử bút cảm ứng thật |
 | MT-001..010 | Biểu thức (parser whitelist, không eval), nút ký hiệu, mẫu hàm, miền Oxy + đặt lại, lưới/số trục, nhiều đồ thị, giao điểm, cực trị, bảng biến thiên, chèn đồ thị/bảng, màu từng hàm | VERIFIED* | *Giao điểm/cực trị tính số khi đạo hàm không rút gọn được (đánh dấu ≈). Bảng biến thiên tự động từ chối hàm tuần hoàn/miền rời nhau và báo lý do |
 | CL-001..003 | QUANG TRUNG CALCULATOR (bố cục phím tham khảo máy ClassWiz): SHIFT/ALPHA, a/b, S⇔D, kết quả dạng a√b/d, STO/RECALL (A–F, X, Y, Z, M), nPr/nCr/GCD/LCM/Int/Intg/x!/%, CALC, SOLVE, ∫(f,a,b), d/dx(f,a), MENU: phương trình bậc 2/3 (kể cả nghiệm phức), hệ 2–3 ẩn, thống kê 1 biến, bảng giá trị; DEG/RAD; ▲▼ lịch sử; Chụp LCD | VERIFIED* | Cùng parser whitelist, không eval. *Thiết kế riêng, không logo hãng. Tích phân/đạo hàm là số (Simpson / sai phân). Phím mờ = chưa khả dụng: OPTN, ENG, °′″, CONST, CONV, RESET, Pol/Rec, Rnd, logₐb, hệ cơ số, ma trận, số phức trong tính toán, thống kê 2 biến, kết quả căn dạng tổng (1+√2) |
-| Công thức KaTeX trên bảng | (không thuộc danh mục MT của SRS) | DEFERRED | Cần chuyển TeX → canvas; để Phase sau |
-| DC, TL, SY-002 | Tài liệu, tiện ích, cài đặt ứng dụng | NOT STARTED | Phase 3 |
+| TL-001 | Chèn chữ và công thức TeX (MathJax → ảnh SVG vector), xem trước trực tiếp, báo lỗi cú pháp, nhấp đúp để sửa | VERIFIED | Phân số, căn, tích phân, hệ, công thức lỗi. Lần đầu dùng tải thư viện ~2 MB |
+| TL-002 | Rèm che đáp án (đóng/mở bằng nhấp đúp hoặc nút, mở/đóng tất cả) | VERIFIED | Nội dung bên dưới giữ nguyên; rèm đóng được xuất cùng PNG/PDF như đang thấy |
+| TL-003 | Đồng hồ đếm ngược (bắt đầu/tạm dừng/tiếp tục/đặt lại, âm báo tùy chọn) | VERIFIED | Chạy thử 10 giây; chặn thời lượng âm |
+| TL-004 | Nhúng website (chỉ http/https, sandbox) | VERIFIED* | *Không thể phát hiện trang bị chặn nhúng; luôn có nút "Mở tab mới". Chưa thử với Desmos/GeoGebra thật (môi trường kiểm thử không ra Internet) |
+| TL-005 | Ghi hình bài giảng (bảng viết hoặc màn hình/tab, có micro tùy chọn, xuất WebM) | VERIFIED* | *Thử với micro giả của Chromium; từ chối quyền → không ghi. Chưa thử micro/màn hình thật, Edge, Safari |
+| DC-001 | Mở PDF trong panel, chuyển trang, zoom, báo lỗi tệp hỏng/mã hóa | VERIFIED | PDF 3 trang; tệp hỏng, giả PDF, có mật khẩu đều báo lỗi |
+| DC-002 | Cắt vùng câu hỏi, độc lập zoom | VERIFIED | Tỉ lệ vùng cắt như nhau ở zoom 100% và 150% |
+| DC-003 | Câu hỏi + khung trống để giải (đổi cỡ được), PDF/DOCX/TXT/ảnh | VERIFIED | DOCX/TXT chỉ lấy phần chữ; .doc cũ chưa hỗ trợ |
+| DC-004 | Nhập toàn bộ (theo khoảng trang) thành trang mới, không ghi đè | VERIFIED | Giữ thứ tự; dừng khi bài giảng gần đầy 8 MB; có nút Hủy |
+| DC-005 | Ảnh/tài liệu trên canvas: di chuyển, đổi cỡ giữ tỉ lệ, lưu/mở lại | VERIFIED | |
+| SY-001 | Toàn màn hình | VERIFIED | Đã có từ Phase 1 |
+| SY-002 | Cài đặt (màu/độ dày bút, giấy trang mới, cảnh báo thoát) + bản quyền | VERIFIED | Chỉ lưu các thiết lập được hỗ trợ |

@@ -86,3 +86,14 @@ body.board-open { overflow: hidden; }
 .dpad button { border: 0; background: #2c302d; color: #fff; border-radius: 12px; padding: 4px 0; cursor: pointer; font-size: 11px; }
 .calc-note { margin-left: auto; font-size: 11px; } .calc-hist { max-height: 120px; overflow: auto; }
 .calc-brand { text-align: center; color: #fff; font: 800 13px 'Segoe UI', sans-serif; letter-spacing: 2px; margin-bottom: 8px; } .calc-brand span { color: #f5b81c; letter-spacing: 3px; }
+
+/* ---- Giai đoạn 3: tài liệu, công thức, đồng hồ, web, ghi hình ---- */
+.doc-wrap { max-height: 46vh; overflow: auto; border: 1px solid #c9d3ea; border-radius: 8px; background: #e9ecf3; }
+.doc-stage { position: relative; display: inline-block; cursor: crosshair; touch-action: none; } .doc-stage canvas { display: block; }
+.doc-sel { position: absolute; border: 2px solid #1d4ed8; background: rgba(29,78,216,.15); pointer-events: none; }
+.doc-goto { width: 54px; padding: 3px; }
+.tl-time { font: 700 44px Consolas, monospace; text-align: center; letter-spacing: 2px; } .tl-time.done { color: #b42318; animation: tl-blink .6s steps(2) infinite; } @keyframes tl-blink { 50% { opacity: .25; } }
+.tl-web { width: 100%; height: 55vh; border: 1px solid #c9d3ea; border-radius: 8px; background: #fff; resize: vertical; }
+.bp.web { resize: both; overflow: auto; min-width: 360px; }
+.rec-badge { display: none; align-items: center; gap: 6px; background: #b42318; color: #fff; border-radius: 999px; padding: 4px 12px; font-weight: 700; } .rec-badge.on { display: inline-flex; } .rec-badge i { width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: tl-blink 1s steps(2) infinite; }
+.set-row { display: flex; gap: 10px; align-items: center; margin: 8px 0; flex-wrap: wrap; } .set-row small { color: #5b6784; display: block; }

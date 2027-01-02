@@ -156,3 +156,10 @@ Không đổi cơ sở dữ liệu: **không cần chạy lại schema.sql**, ch
 
 ### v6.3 – bổ sung QUANG TRUNG CALCULATOR
 CALC, SOLVE, ∫, d/dx, kết quả dạng căn, MENU (phương trình, hệ, thống kê, bảng giá trị). Không đổi CSDL.
+
+
+## v6.4 – Bảng viết Phase 3: Tài liệu và tiện ích
+- **📄 Tài liệu:** mở PDF/DOCX/TXT/ảnh, khoanh vùng câu hỏi (kèm khung trống để giải), nhập nhiều trang thành các trang mới.
+- **∑ Công thức** (nhấp đúp để sửa), **▦ Thêm rèm / 👁 Mở/đóng rèm**, **⏱ Đồng hồ**, **🌐 Web**, **⏺ Ghi hình**, **⚙ Cài đặt**.
+- Thêm thư viện trong `assets/vendor/` (pdf.js, MathJax, mammoth): chỉ tải khi dùng tính năng tương ứng.
+- **Không đổi cơ sở dữ liệu → KHÔNG cần chạy lại schema.sql.** Tải toàn bộ nội dung thư mục lên (giữ nguyên `config.js`), rồi Ctrl+F5.
