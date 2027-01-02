@@ -191,7 +191,7 @@ export function geometryPanel(host, editor, setToolUi, toast) {
 
 // ---------------------------------------------------------------- Máy tính khoa học (kiểu fx-580VN X)
 export function calcPanel(host, editor, toast) {
-  const { el, body } = makePanel(host, 'calc', '🧮 QT-580 – Máy tính khoa học', { x: 420, y: 8, w: 330 });
+  const { el, body } = makePanel(host, 'calc', '🧮 QUANG TRUNG CALCULATOR', { x: 420, y: 8, w: 330 });
   const st = newState();
   body.classList.add('calc-body');
   const keyHtml = (k) => {
@@ -199,7 +199,7 @@ export function calcPanel(host, editor, toast) {
     const cls = ['key', /^[0-9]$/.test(k.id) || k.id === 'dot' ? 'num' : '', k.id === 'shift' ? 'shift' : '', k.id === 'alpha' ? 'alpha' : '', k.cls ?? '', k.na ? 'na' : ''].join(' ');
     return `<div class="ck" style="${k.span ? `grid-column: span ${k.span}` : ''}"><span class="ck-s">${esc(k.s ?? '')}</span><span class="ck-a">${esc(k.a ?? '')}</span><button data-k="${k.id}" class="${cls}"${k.na ? ' title="Chưa khả dụng"' : ''}>${esc(k.l)}</button></div>`;
   };
-  body.innerHTML = `<div class="calc-case"><canvas data-lcd width="580" height="200" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
+  body.innerHTML = `<div class="calc-case"><div class="calc-brand">QUANG TRUNG <span>CALCULATOR</span></div><canvas data-lcd width="580" height="200" class="bp-lcd" aria-label="Màn hình máy tính"></canvas>
     <div class="calc-keys">${LAYOUT.map((r) => `<div class="crow ${r.cls}">${r.keys.map(keyHtml).join('')}</div>`).join('')}</div></div>
     <div class="bp-row"><button class="bp-b sm" data-snap>📷 Chụp LCD</button><button class="bp-b sm" data-hist>Lịch sử</button><span class="bp-hint calc-note">Phím mờ: chưa khả dụng</span></div>
     <div class="bp-out calc-hist" data-histbox hidden></div>`;
@@ -209,6 +209,7 @@ export function calcPanel(host, editor, toast) {
     const c = lcd.getContext('2d'); const W = lcd.width, H = lcd.height;
     c.fillStyle = '#d4dfc4'; c.fillRect(0, 0, W, H); c.fillStyle = '#1b2a14'; c.textBaseline = 'top';
     c.font = 'bold 20px "Segoe UI", sans-serif'; c.textAlign = 'left';
+    if (st.screen !== 'calc') { drawScreen(c, W, H); syncMods(); return; }
     const flags = [st.shift && 'S', st.alpha && 'A', st.pending && (st.pending === 'sto' ? 'STO' : 'RCL'), st.angle === 'deg' ? 'D' : 'R', st.mem.m !== 0 && 'M'].filter(Boolean);
     c.fillText(flags.join('  '), 14, 8);
     c.font = '38px Consolas, "Courier New", monospace';
@@ -219,13 +220,34 @@ export function calcPanel(host, editor, toast) {
     const r = st.result; c.textAlign = 'right';
     if (r) {
       if (!r.ok) { c.fillStyle = '#8a1c1c'; c.font = 'bold 40px Consolas, monospace'; c.fillText(r.error, W - 14, 118); }
+      else if (r.rad && st.fracView) {
+        const top = `${Math.abs(r.rad.n) === 1 ? '' : Math.abs(r.rad.n)}√${r.rad.b}`; c.font = 'bold 36px Consolas, monospace'; c.textAlign = 'right';
+        const sign = r.rad.n < 0 ? '−' : ''; if (r.rad.d === 1) c.fillText(sign + top, W - 14, 96);
+        else { const w = Math.max(top.length, String(r.rad.d).length) * c.measureText('0').width; c.textAlign = 'center'; const cx = W - 14 - w / 2; c.fillText(top, cx, 86); c.fillText(String(r.rad.d), cx, 132); c.fillRect(cx - w / 2 - 4, 128, w + 8, 3); if (sign) { c.textAlign = 'right'; c.fillText('−', cx - w / 2 - 6, 108); } }
+      }
       else if (r.frac && st.fracView) {
         const n = String(Math.abs(r.frac.n)), d = String(r.frac.d); c.font = 'bold 36px Consolas, monospace'; const w = Math.max(n.length, d.length) * c.measureText('0').width;
         c.textAlign = 'center'; const cx = W - 14 - w / 2 - (r.frac.n < 0 ? 24 : 0); c.fillText(n, cx, 90); c.fillText(d, cx, 134); c.fillRect(cx - w / 2 - 4, 128, w + 8, 3);
         if (r.frac.n < 0) { c.textAlign = 'right'; c.fillText('−', cx - w / 2 - 6, 112); }
       } else { c.font = 'bold 46px Consolas, monospace'; c.fillText(formatNumber(r.value).replace('-', '−'), W - 14, 112); }
     }
-    body.querySelectorAll('[data-k=shift]').forEach((b) => b.classList.toggle('on', st.shift)); body.querySelectorAll('[data-k=alpha]').forEach((b) => b.classList.toggle('on', st.alpha));
+    syncMods();
+  }
+  const syncMods = () => { body.querySelectorAll('[data-k=shift]').forEach((b) => b.classList.toggle('on', st.shift)); body.querySelectorAll('[data-k=alpha]').forEach((b) => b.classList.toggle('on', st.alpha)); };
+  function drawScreen(c, W, H) {
+    const line = (t, y, size = 30, color = '#1b2a14') => { c.fillStyle = color; c.font = `${size}px Consolas, "Courier New", monospace`; c.textAlign = 'left'; c.fillText(t, 14, y); };
+    const flags = [st.shift && 'S', st.alpha && 'A', st.angle === 'deg' ? 'D' : 'R'].filter(Boolean).join('  '); c.font = 'bold 18px "Segoe UI", sans-serif'; c.fillStyle = '#1b2a14'; c.textAlign = 'right'; c.fillText(flags, W - 14, 8);
+    if (st.screen === 'menu') { line('MENU', 6, 18); ['1 Tính toán', '2 Phương trình / hệ', '3 Thống kê 1 biến', '4 Bảng giá trị'].forEach((t, i) => line(t, 34 + i * 40, 28)); }
+    else if (st.screen === 'menu2') { line('PHƯƠNG TRÌNH', 6, 18); ['1 Hệ 2 ẩn', '2 Hệ 3 ẩn', '3 PT bậc 2', '4 PT bậc 3'].forEach((t, i) => line(t, 34 + i * 40, 28)); }
+    else if (st.screen === 'lines') {
+      const L = st.lines; line(L.title, 6, 18); L.rows.slice(L.top, L.top + 4).forEach((t, i) => line(t, 34 + i * 40, 28, L.err ? '#8a1c1c' : '#1b2a14'));
+      c.textAlign = 'right'; c.font = '20px sans-serif'; c.fillStyle = '#1b2a14'; if (L.top > 0) c.fillText('▲', W - 14, 40); if (L.top + 4 < L.rows.length) c.fillText('▼', W - 14, H - 30);
+    } else if (st.screen === 'form') {
+      const F = st.form; line(`${F.title}  (${F.idx + 1}/${F.labels.length})`, 6, 17); line(F.labels[F.idx], 40, 28);
+      const text = st.expr; const maxChars = 22; let off = 0, show = text; if (text.length > maxChars) { off = Math.max(0, Math.min(st.cur - maxChars + 2, text.length - maxChars)); show = text.slice(off, off + maxChars); }
+      line(show, 90, 34); const cw = c.measureText('0').width; c.fillRect(14 + (st.cur - off) * cw, 92, 3, 38);
+      if (F.error) line(F.error, 150, 26, '#8a1c1c'); else line('= : tiếp   ▲▼ : đổi ô   AC : thoát', 160, 16);
+    }
   }
   draw();
   body.addEventListener('click', (e) => {

@@ -27,7 +27,7 @@ export class ExprError extends Error { constructor(message, pos) { super(message
 
 const normalize = (s) => String(s)
   .replace(/[×·∙]/g, '*').replace(/÷/g, '/').replace(/[−–]/g, '-').replace(/π/g, 'pi')
-  .replace(/²/g, '^2').replace(/³/g, '^3').replace(/√/g, 'sqrt').replace(/\s+/g, ' ');
+  .replace(/²/g, '^2').replace(/³/g, '^3').replace(/∛/g, 'cbrt').replace(/√/g, 'sqrt').replace(/\s+/g, ' ');
 
 const KNOWN = [...Object.keys(FUNCS), ...Object.keys(FUNCS2), ...Object.keys(ALIASES), 'pi', 'e', 'x', 'ans', ...MEM_VARS].sort((a, b) => b.length - a.length);
 function splitIdent(word, pos, vars) {
